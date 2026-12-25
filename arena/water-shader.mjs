@@ -1,5 +1,5 @@
 import {stormGlitter} from './storm-light.mjs'
-import {waveGLSL} from './water-height.mjs'
+import {waveGLSL, harbourImpulseGLSL} from './water-height.mjs'
 import {shoreWidth, shoreDepth, shoreRadius} from './water-textures.mjs'
 
 const common = `
@@ -13,6 +13,7 @@ ${waveGLSL}
 
 export const vertexShader = `
 ${common}
+${harbourImpulseGLSL}
 uniform vec4 uJet;
 uniform sampler2D uField;
 uniform vec3 uPatch;
@@ -20,8 +21,9 @@ uniform vec3 uPatch;
 void main() {
   vec3 p = position + modelMatrix[3].xyz;
   vec4 jet = harbourJet(p.xz,uJet,uTime);
-  float height = harbourWave(p.xz, uTime, uWind, uRain).x + jet.x;
-  vWake = jet.yzw;
+  vec4 imp = harbourImpulse(p.xz);
+  float height = harbourWave(p.xz, uTime, uWind, uRain).x + jet.x + imp.x;
+  vWake = jet.yzw + imp.yzw;
   if (uPatch.z > 0.) {
     vec2 uv = (p.xz-uPatch.xy) * uPatch.z;
     vec2 edge = min(uv,1.-uv);

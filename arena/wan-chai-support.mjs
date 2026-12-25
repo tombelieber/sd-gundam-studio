@@ -13,10 +13,15 @@ const panels = new Map([
 ])
 const crown = [30311,30311]
 
+export const TOWER_COLUMN_COUNT = 12
+
 // These four measured infill panels sit between occupied towers. Applying
 // the mast overhang would cut a second hole up through the adjacent storey.
 export function enclosedPanel(id) {
   return id>=harbour[0] && id<=harbour[1]
+}
+export function isTowerCascadeIsolated(id) {
+  return enclosedPanel(id)
 }
 export function hasMeasuredPanels(lot) {
   return panels.has(lot)

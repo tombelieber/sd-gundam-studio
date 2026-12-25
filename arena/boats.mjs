@@ -316,11 +316,12 @@ export function boats(scene,options=null) {
         volume.radius=group.radius
         if (!screen.intersectsSphere(volume)) continue
         const fade = quality === 0 ? 0 : 1-MathUtils.smoothstep(Math.hypot(x-camera.position.x,z-camera.position.z),7,34)
+        const waveRings = state?.harbourWaves || null
         if (fade > 0) {
-          const bow = waveHeight(x+along*dx,z+along*dz,t,weather)
-          const stern = waveHeight(x-along*dx,z-along*dz,t,weather)
-          const port = waveHeight(x+across*dz,z-across*dx,t,weather)
-          const starboard = waveHeight(x-across*dz,z+across*dx,t,weather)
+          const bow = waveHeight(x+along*dx,z+along*dz,t,weather,waveRings)
+          const stern = waveHeight(x-along*dx,z-along*dz,t,weather,waveRings)
+          const port = waveHeight(x+across*dz,z-across*dx,t,weather,waveRings)
+          const starboard = waveHeight(x-across*dz,z+across*dx,t,weather,waveRings)
           const pitch = Math.atan2(stern-bow,2*along)
           const roll = Math.atan2(port-starboard,2*across)
           transform.position.set(x,MathUtils.lerp(seaLevel,.25*(bow+stern+port+starboard),fade),z)

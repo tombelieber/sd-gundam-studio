@@ -8,7 +8,27 @@ import { repairConfig } from './world-config.mjs'
 import { validChannels, repairChannels } from './impact-channel.mjs'
 
 export const WORLD_DAMAGE_SCHEMA = 1
+export const TOWER_FLAG_ACTIVE = 1 << 0
+export const TOWER_FLAG_TILTING = 1 << 1
+export const TOWER_FLAG_IMPACTED = 1 << 2
+export const TOWER_FLAG_FALLEN = 1 << 3
+export const TOWER_FLAG_SECONDARY = 1 << 4
 const DOWN_FACE = 8
+
+// Validate a transient deterministic 12-column tower collapse record (matches Rust TowerStructureState).
+export function sanitizeTowerSnapshot(raw) {
+  if (!raw || !Number.isSafeInteger(raw.towerId) || raw.towerId <= 0) return null
+  if (!Array.isArray(raw.colHp) || raw.colHp.length !== 12) return null
+  const colHp = raw.colHp.map(v => Math.max(0, Math.min(100, Math.floor(Number(v) || 0))))
+  return {
+    towerId: raw.towerId >>> 0,
+    toppleYaw: Number.isFinite(raw.toppleYaw) ? raw.toppleYaw : 0,
+    toppleAngle: Number.isFinite(raw.toppleAngle) ? Math.max(0, Math.min(Math.PI * 0.5, raw.toppleAngle)) : 0,
+    toppleOmega: Number.isFinite(raw.toppleOmega) ? raw.toppleOmega : 0,
+    flags: (raw.flags | 0) & 0x1f,
+    colHp
+  }
+}
 
 // Public and private open-world rooms never share persisted destruction keys.
 // Legacy competitive modes return null and remain strictly transient.

@@ -2,6 +2,7 @@
 
 extern crate alloc;
 
+pub mod harbour;
 pub mod kernel;
 pub mod rollback;
 pub mod sgf4;
@@ -11,12 +12,19 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::UnsafeCell;
+use harbour::{
+    HarbourWavePool, MECH_WAVE_MAX_ALTITUDE, WAVE_FLAG_BLAST, WAVE_FLAG_MECH, WAVE_FLAG_TOWER,
+};
 use rollback::RollbackRing;
 use sgf4::Sgf4Encoder;
 use unit_table::{DefenseType, UnitTable, WeaponBehavior};
 use world_core::math::{
     PI, SplitMix32, det_sin_cos, det_sqrt, f32_clamp, f32_max, f32_min, fnv1a_mix_f32,
     fnv1a_mix_u32, fnv1a_mix_u64, wrap_angle_f32,
+};
+use world_core::towers::{
+    MAX_ACTIVE_TOWERS, Q16_ONE, TowerStructureState, is_harbour_water_f32, q16_from_f32,
+    q16_to_f32,
 };
 use world_core::{WorldAsset, WorldState};
 
@@ -115,6 +123,7 @@ pub struct RoomState {
     pub tick: u32,
     pub rng: SplitMix32,
     pub world: WorldState,
+    pub waves: HarbourWavePool,
 
     pub occupied: [u8; MAX_SEATS],
     pub team: [u8; MAX_SEATS],
@@ -223,6 +232,7 @@ impl RoomState {
             tick: 0,
             rng: SplitMix32::new(seed),
             world: WorldState::new(world.max_chunk_id),
+            waves: HarbourWavePool::new(),
 
             occupied: [0; MAX_SEATS],
             team: [0; MAX_SEATS],
@@ -625,6 +635,15 @@ impl RoomState {
             self.deaths[victim] = self.deaths[victim].saturating_add(1);
             self.kills[attacker] = self.kills[attacker].saturating_add(1);
             self.respawn[victim] = 3.5;
+            self.waves.maybe_spawn_for_f32(
+                self.x[victim],
+                self.y[victim],
+                self.z[victim],
+                self.tick,
+                0.85,
+                8.0,
+                WAVE_FLAG_MECH,
+            );
             self.push_event(SimEvent {
                 kind: EV_KILL,
                 id: attacker as u8,
@@ -766,6 +785,19 @@ impl RoomState {
                 self.vx[i] += (tvx - self.vx[i]) * 0.18;
                 self.vy[i] += (tvy - self.vy[i]) * 0.18;
                 self.vz[i] += (tvz - self.vz[i]) * 0.18;
+                if self.y[i] < MECH_WAVE_MAX_ALTITUDE && is_harbour_water_f32(self.x[i], self.z[i]) {
+                    let ws = self.waves.sample_q16(
+                        q16_from_f32(self.x[i]),
+                        q16_from_f32(self.z[i]),
+                        self.tick,
+                    );
+                    if ws.height_q16 != 0 || ws.surge_x_q16 != 0 || ws.surge_z_q16 != 0 {
+                        let alt_f = f32_clamp((MECH_WAVE_MAX_ALTITUDE - self.y[i]) * (1.0 / MECH_WAVE_MAX_ALTITUDE), 0.0, 1.0);
+                        self.vx[i] += q16_to_f32(ws.surge_x_q16) * alt_f * (dt * 8.0);
+                        self.vz[i] += q16_to_f32(ws.surge_z_q16) * alt_f * (dt * 8.0);
+                        self.vy[i] += q16_to_f32(ws.height_q16) * alt_f * (dt * 10.0);
+                    }
+                }
                 let nx = f32_clamp(self.x[i] + self.vx[i] * dt, -710.0, 710.0);
                 let nz = f32_clamp(self.z[i] + self.vz[i] * dt, -440.0, 440.0);
                 let floor = world.floor_at(&self.world, nx, nz, udef.hit_radius, self.y[i]);
@@ -1014,13 +1046,28 @@ impl RoomState {
             let dy = self.proj_vy[k] * dt;
             let dz = self.proj_vz[k] * dt;
             if let Some(hit) = world.raycast_segment(&self.world, ox, oy, oz, dx, dy, dz, 1.0) {
-                self.world.apply_damage(world, hit.chunk_id, 24);
+                if hit.slab_idx == u32::MAX {
+                    self.world.towers.damage_at(
+                        hit.chunk_id,
+                        q16_from_f32(hit.point[0]),
+                        q16_from_f32(hit.point[2]),
+                        f32_clamp(self.proj_power[k] * 0.5, 1.0, 100.0) as u8,
+                    );
+                } else {
+                    self.world.apply_damage(world, hit.chunk_id, 24);
+                }
                 self.proj_active[k] = 0;
                 continue;
             }
             let nx = ox + dx;
             let ny = oy + dy;
             let nz = oz + dz;
+            if ny <= 0.5 && oy > 0.5 && self.proj_power[k] >= 60.0 && is_harbour_water_f32(nx, nz) {
+                let amp = f32_clamp(self.proj_power[k] * 0.008, 0.35, 1.2);
+                self.waves.spawn_f32(nx, nz, self.tick, amp, 6.0, WAVE_FLAG_BLAST);
+                self.proj_active[k] = 0;
+                continue;
+            }
             self.proj_x[k] = nx;
             self.proj_y[k] = ny;
             self.proj_z[k] = nz;
@@ -1113,6 +1160,21 @@ impl RoomState {
         }
 
         self.step_down_value_all(dt);
+        // Step deterministic 12-column tower topples and spawn Victoria Harbour impulse waves.
+        let mut water_ev = [(0i32, 0i32, 0i32); 4];
+        let (_imp, water_n) = self.world.towers.step_all_ticks(&mut water_ev);
+        for &(wx_q, wz_q, h_q) in water_ev.iter().take(water_n) {
+            let amp_f = f32_clamp(q16_to_f32(h_q) * 0.045, 0.45, 1.8);
+            self.waves.maybe_spawn_for_q16(
+                wx_q,
+                wz_q,
+                self.tick,
+                q16_from_f32(amp_f),
+                12 * Q16_ONE,
+                WAVE_FLAG_TOWER,
+            );
+        }
+        self.waves.expire(self.tick);
         self.record_lag_ring();
         self.sync_player_slab();
     }
@@ -1190,6 +1252,33 @@ impl RoomState {
             h = fnv1a_mix_u32(h, (self.unit_id[i] as u32) | ((self.part_break_mask[i] as u32) << 16));
         }
         h = fnv1a_mix_u32(h, self.world.dmg_len as u32);
+        let tn = (self.world.towers.active_count as usize).min(MAX_ACTIVE_TOWERS);
+        h = fnv1a_mix_u32(h, tn as u32);
+        for i in 0..tn {
+            let t = &self.world.towers.slots[i];
+            if !t.is_active() {
+                continue;
+            }
+            h = fnv1a_mix_u32(h, t.tower_id);
+            h = fnv1a_mix_u32(h, t.topple_yaw_q16 as u32);
+            h = fnv1a_mix_u32(h, t.topple_angle_q16 as u32);
+            h = fnv1a_mix_u32(h, t.topple_omega_q16 as u32);
+            h = fnv1a_mix_u32(h, (t.flags as u32) | ((t.water_emitted as u32) << 8) | ((t.cascade_done as u32) << 16));
+            for &hp in &t.col_hp {
+                h = fnv1a_mix_u32(h, hp as u32);
+            }
+        }
+        for w in &self.waves.rings {
+            if !w.is_active() {
+                continue;
+            }
+            h = fnv1a_mix_u32(h, w.origin_x_q16 as u32);
+            h = fnv1a_mix_u32(h, w.origin_z_q16 as u32);
+            h = fnv1a_mix_u32(h, w.birth_tick);
+            h = fnv1a_mix_u32(h, w.amplitude_q16 as u32);
+            h = fnv1a_mix_u32(h, w.wavelength_q16 as u32);
+            h = fnv1a_mix_u32(h, w.flags as u32);
+        }
         h = fnv1a_mix_u32(h, sgf4_bytes as u32);
         h = fnv1a_mix_u32(h, sgf4_checksum);
         h
@@ -1691,7 +1780,144 @@ pub extern "C" fn sim_heap_peak_bytes() -> usize {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sim_abi_version() -> u32 {
-    4
+    5
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_tick() -> u32 {
+    // SAFETY: Single-threaded WASM accessor.
+    match unsafe { (*ACTIVE_ENGINE.0.get()).as_ref() } {
+        Some(e) => e.room.tick,
+        None => 0,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_towers_ptr() -> *const u32 {
+    // SAFETY: Single-threaded WASM pointer accessor.
+    match unsafe { (*ACTIVE_ENGINE.0.get()).as_ref() } {
+        Some(e) => e.room.world.towers.slots.as_ptr() as *const u32,
+        None => core::ptr::null(),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_towers_count() -> u32 {
+    // SAFETY: Single-threaded WASM accessor.
+    match unsafe { (*ACTIVE_ENGINE.0.get()).as_ref() } {
+        Some(e) => e.room.world.towers.active_count as u32,
+        None => 0,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_towers_stride_bytes() -> u32 {
+    core::mem::size_of::<TowerStructureState>() as u32
+}
+
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn sim_register_tower(
+    tower_id: u32,
+    slab_idx: u32,
+    cx: f32,
+    cy: f32,
+    cz: f32,
+    hw: f32,
+    hd: f32,
+    h: f32,
+) -> i32 {
+    // SAFETY: Single-threaded WASM mutation.
+    match unsafe { (*ACTIVE_ENGINE.0.get()).as_mut() } {
+        Some(eng) => eng
+            .room
+            .world
+            .towers
+            .register_tower(
+                tower_id,
+                slab_idx,
+                q16_from_f32(cx),
+                q16_from_f32(cy),
+                q16_from_f32(cz),
+                q16_from_f32(hw),
+                q16_from_f32(hd),
+                q16_from_f32(h),
+            )
+            .map(|i| i as i32)
+            .unwrap_or(-1),
+        None => -1,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_damage_tower_column(
+    tower_id: u32,
+    hx: f32,
+    _hy: f32,
+    hz: f32,
+    amount: u32,
+) -> u32 {
+    // SAFETY: Single-threaded WASM mutation.
+    match unsafe { (*ACTIVE_ENGINE.0.get()).as_mut() } {
+        Some(eng) => match eng.room.world.towers.damage_at(
+            tower_id,
+            q16_from_f32(hx),
+            q16_from_f32(hz),
+            amount.min(255) as u8,
+        ) {
+            Some((slot, col, tilted)) => {
+                (col as u32) | ((tilted as u32) << 8) | ((slot as u32) << 16)
+            }
+            None => u32::MAX,
+        },
+        None => u32::MAX,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_harbour_waves_ptr() -> *const u32 {
+    // SAFETY: Single-threaded WASM pointer accessor.
+    match unsafe { (*ACTIVE_ENGINE.0.get()).as_ref() } {
+        Some(e) => e.room.waves.rings.as_ptr() as *const u32,
+        None => core::ptr::null(),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_harbour_waves_cap() -> u32 {
+    harbour::MAX_WAVE_RINGS as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_harbour_waves_stride_bytes() -> u32 {
+    core::mem::size_of::<harbour::HarbourWaveRing>() as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_spawn_harbour_wave(
+    x: f32,
+    z: f32,
+    amplitude: f32,
+    wavelength: f32,
+    flags: u32,
+) -> u32 {
+    // SAFETY: Single-threaded WASM mutation.
+    match unsafe { (*ACTIVE_ENGINE.0.get()).as_mut() } {
+        Some(eng) => eng
+            .room
+            .waves
+            .spawn_f32(x, z, eng.room.tick, amplitude, wavelength, flags as u8) as u32,
+        None => u32::MAX,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_sample_harbour_wave_y(x: f32, z: f32) -> f32 {
+    // SAFETY: Single-threaded WASM accessor.
+    match unsafe { (*ACTIVE_ENGINE.0.get()).as_ref() } {
+        Some(eng) => eng.room.waves.sample_y_f32(x, z, eng.room.tick),
+        None => 0.0,
+    }
 }
 
 #[cfg(test)]
@@ -1907,5 +2133,142 @@ mod tests {
         room.guard_raised_at[1] = 2.012;
         room.apply_hit_at_time(&units, 0, 1, 80.0, 20.0, 0.0, 0.0, 1.0, false, 0, 2.004);
         assert_eq!(room.hp[1], hp_before - 80.0);
+    }
+
+    #[test]
+    fn harbour_wave_heave_surge_and_36000_tick_zero_bit_determinism() {
+        let world = WorldAsset::empty();
+        let units = UnitTable::fallback_single();
+
+        // 1) Water impact spawns HarbourWaveRing and applies heave/surge to low-skimming mech (y < 6.0m).
+        let mut wroom = RoomState::new(&world, 303);
+        wroom.join_seat(0, 0, 0, 0);
+        wroom.x[0] = 109.0; // 9m East of wave origin (100, 0)
+        wroom.y[0] = 1.0;   // low-skimming (< 6.0m)
+        wroom.z[0] = 0.0;
+        wroom.waves.spawn_f32(100.0, 0.0, 0, 1.5, 8.0, WAVE_FLAG_TOWER);
+        // Step until wave front (18 u/s) reaches r=9m (~tick 30).
+        let mut peak_vy = 0.0f32;
+        let mut max_vx = 0.0f32;
+        for _ in 0..45 {
+            wroom.step_tick(&world, &units, DT);
+            if wroom.vy[0] > peak_vy {
+                peak_vy = wroom.vy[0];
+            }
+            if wroom.vx[0] > max_vx {
+                max_vx = wroom.vx[0];
+            }
+        }
+        assert!(peak_vy > 0.05, "wave crest must heave low mech upward, got peak_vy={}", peak_vy);
+        assert!(max_vx > 0.05, "wave crest must surge low mech radially outward, got max_vx={}", max_vx);
+
+        // Verify high-altitude mech (y = 20m >= 6.0m) is unaffected.
+        let mut high_room = RoomState::new(&world, 303);
+        high_room.join_seat(0, 0, 0, 0);
+        high_room.x[0] = 109.0;
+        high_room.y[0] = 20.0;
+        high_room.z[0] = 0.0;
+        high_room.waves.spawn_f32(100.0, 0.0, 0, 1.5, 8.0, WAVE_FLAG_TOWER);
+        let mut high_vx = 0.0f32;
+        for _ in 0..45 {
+            high_room.step_tick(&world, &units, DT);
+            high_vx = f32_max(high_vx, high_room.vx[0].abs());
+        }
+        assert_eq!(high_vx, 0.0, "high mech must ignore surface impulse wave");
+
+        // 2) 36,000-tick (10-min @ 60Hz) full rollback & replay 0-bit hash determinism
+        //    with asymmetric tower collapses, secondary neighbor damage, and harbour waves.
+        const TOTAL_TICKS: u32 = 36_000;
+        let setup_scene = |seed: u32| -> (RoomState, RollbackRing) {
+            let mut r = RoomState::new(&world, seed);
+            let mut ring = RollbackRing::new(world.max_chunk_id);
+            for s in 0..6 {
+                r.join_seat(s, (s & 1) as u8, (s % 3) as u8, (s % 4) as u16);
+                r.invuln[s] = 0.0;
+                r.x[s] = 80.0 + (s as f32) * 14.0;
+                r.y[s] = 1.5;
+                r.z[s] = if s % 2 == 0 { -12.0 } else { 12.0 };
+            }
+            // Register 4 towers along the harbour waterfront.
+            r.world.towers.register_tower(1001, 0, q16_from_f32(100.0), 0, q16_from_f32(0.0), q16_from_f32(4.0), q16_from_f32(4.0), q16_from_f32(30.0));
+            r.world.towers.register_tower(1002, 1, q16_from_f32(118.0), 0, q16_from_f32(0.0), q16_from_f32(4.0), q16_from_f32(4.0), q16_from_f32(30.0));
+            r.world.towers.register_tower(1003, 2, q16_from_f32(160.0), 0, q16_from_f32(0.0), q16_from_f32(4.0), q16_from_f32(4.0), q16_from_f32(28.0));
+            r.world.towers.register_tower(1004, 3, q16_from_f32(-90.0), 0, q16_from_f32(10.0), q16_from_f32(5.0), q16_from_f32(5.0), q16_from_f32(34.0));
+            ring.save_snapshot(0, &r);
+            (r, ring)
+        };
+
+        let apply_scripted_events = |r: &mut RoomState, t: u32| {
+            match t {
+                60 => {
+                    // East-side collapse on tower 1001 (cascades to 1002 + harbour wave).
+                    r.world.towers.damage_at(1001, q16_from_f32(104.0), 0, 100);
+                    r.world.towers.damage_at(1001, q16_from_f32(104.0), q16_from_f32(4.0), 100);
+                    r.world.towers.damage_at(1001, q16_from_f32(104.0), q16_from_f32(-4.0), 100);
+                }
+                600 => {
+                    // Opposite West-side collapse on tower 1003.
+                    r.world.towers.damage_at(1003, q16_from_f32(156.0), 0, 100);
+                    r.world.towers.damage_at(1003, q16_from_f32(156.0), q16_from_f32(4.0), 100);
+                    r.world.towers.damage_at(1003, q16_from_f32(156.0), q16_from_f32(-4.0), 100);
+                }
+                1800 => {
+                    // South-side collapse on tower 1004.
+                    r.world.towers.damage_at(1004, q16_from_f32(-90.0), q16_from_f32(15.0), 100);
+                    r.world.towers.damage_at(1004, q16_from_f32(-85.0), q16_from_f32(15.0), 100);
+                    r.world.towers.damage_at(1004, q16_from_f32(-95.0), q16_from_f32(15.0), 100);
+                }
+                _ => {}
+            }
+            if t % 1200 == 300 {
+                r.waves.spawn_f32(120.0 + ((t % 600) as f32) * 0.05, 0.0, t, 1.1, 9.0, WAVE_FLAG_BLAST);
+            }
+            for s in 0..6 {
+                let phase = ((t + s as u32 * 37) % 120) as f32 * (1.0 / 120.0);
+                r.inputs[s] = PilotInput {
+                    mx: if phase < 0.5 { 0.4 } else { -0.4 },
+                    mz: if (t / 60).is_multiple_of(2) { 0.3 } else { -0.3 },
+                    yaw: (phase - 0.5) * 2.0,
+                    pitch: -0.05,
+                    buttons: if t % 29 == 0 { 1 } else if t % 17 == 0 { 2 } else { 0 },
+                    weapon_slot: 1,
+                    alt_mask: 0,
+                    subtick_frac: ((t * 13 + s as u32 * 7) & 255) as u8,
+                };
+            }
+        };
+
+        // Run A: straight 36,000 ticks.
+        let (mut room_a, _ring_a) = setup_scene(20261225);
+        for t in 1..=TOTAL_TICKS {
+            apply_scripted_events(&mut room_a, t);
+            room_a.step_tick(&world, &units, DT);
+        }
+        let hash_a = room_a.state_hash64(0, 0);
+
+        // Run B: identical 36,000 ticks WITH periodic 16-tick rollbacks & deterministic replays
+        // during active tower topples, secondary cascade, and harbour wave propagation!
+        let (mut room_b, mut ring_b) = setup_scene(20261225);
+        for t in 1..=TOTAL_TICKS {
+            apply_scripted_events(&mut room_b, t);
+            ring_b.record_all_inputs(t, &room_b.inputs);
+            room_b.step_tick(&world, &units, DT);
+            ring_b.save_snapshot(room_b.tick, &room_b);
+            if matches!(t, 95 | 140 | 200 | 645 | 1840 | 5000 | 18000 | 35990) {
+                let target = t - 16;
+                let replayed = ring_b.rollback_and_resim_fixed(&mut room_b, &world, &units, target, t);
+                assert_eq!(replayed, 16);
+            }
+        }
+        let hash_b = room_b.state_hash64(0, 0);
+        eprintln!(
+            "[sim-core] 36,000-tick (10-min) tower+wave determinism hash_a=0x{:016x} hash_b=0x{:016x} towers_rev={} waves_rev={}",
+            hash_a, hash_b, room_a.world.towers.revision, room_a.waves.revision
+        );
+        assert_eq!(hash_a, hash_b, "36,000-tick tower+wave rollback replay MUST be 0-bit identical");
+        assert!(room_a.world.towers.slots[0].is_fallen());
+        assert!(room_a.world.towers.slots[2].is_fallen());
+        assert!(room_a.world.towers.slots[3].is_fallen());
+        assert!(room_a.waves.revision > 0);
     }
 }

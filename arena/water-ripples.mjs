@@ -8,7 +8,7 @@ const side = 128, cells = side * side, pitch = .25, span = side * pitch
 const dt = 1/45, waveSpeed = 4.8
 // Courant number .427 is below 1/sqrt(2) for the five-point Laplacian.
 const courant2 = (waveSpeed * dt / pitch) ** 2
-const strength = {shot:.028, land:.038, missile:.067, slash:.04, burst:.085, kill:.095}
+const strength = {shot:.028, land:.038, missile:.067, slash:.04, burst:.085, kill:.095, towerImpact:.14, mechSplash:.11, heavyBlast:.10}
 const encode = x => Math.max(0,Math.min(255,128+x))
 
 // Integer translations keep disturbances fixed in world space while the
@@ -75,7 +75,13 @@ export function rippleField() {
     for (const e of events) {
       if (queued.length>=24) break
       if (Object.hasOwn(strength,e.type) && Number.isFinite(e.x) && Number.isFinite(e.z) &&
-          Math.abs(e.y-seaLevel)<(e.type==='kill'?2.5:.56)) queued.push(e)
+          Math.abs(e.y-seaLevel)<(e.type==='kill'||e.type==='towerImpact'||e.type==='mechSplash'?3.6:.56)) queued.push(e)
+    }
+  }
+
+  function waveImpulse(x, z, type = 'towerImpact') {
+    if (queued.length < 24 && Number.isFinite(x) && Number.isFinite(z) && Object.hasOwn(strength, type)) {
+      queued.push({ type, x, y: seaLevel, z })
     }
   }
 
@@ -156,5 +162,5 @@ export function rippleField() {
     if (moving) upload()
   }
 
-  return {texture,region,update,clear,impacts,dispose(){ texture.dispose() }}
+  return {texture,region,update,clear,impacts,waveImpulse,dispose(){ texture.dispose() }}
 }

@@ -8,6 +8,7 @@ use crate::{MAX_SEATS, RoomState};
 
 pub const BINARY_OW_MAGIC: u32 = 0x5347_4634; // 'SGF4'
 pub const QUIC_DELTA_MAGIC: u32 = 0x5144_4c31; // 'QDL1'
+pub const TOWER_WAVE_MAGIC: u32 = 0x5457_5631; // 'TWV1'
 pub const QUIC_DELTA_FLAG_KEYFRAME: u8 = 1;
 pub const QUIC_DELTA_FLAG_HAS_EVENTS: u8 = 2;
 pub const ACK_BASELINE_WINDOW: u32 = 32;
@@ -93,6 +94,7 @@ pub struct Sgf4Encoder {
     pub obs_dmg_rev: [u32; MAX_SEATS],
     pub obs_last_acked_tick: [u32; MAX_SEATS],
     pub obs_ack_mask: [u32; MAX_SEATS],
+    pub obs_twv_rev: [u32; MAX_SEATS],
     pub obs_known: Vec<u8>,
     pub out_buf: Vec<u8>,
     pub out_offsets: [u32; MAX_SEATS],
@@ -119,6 +121,7 @@ impl Sgf4Encoder {
             obs_dmg_rev: [0; MAX_SEATS],
             obs_last_acked_tick: [0; MAX_SEATS],
             obs_ack_mask: [0; MAX_SEATS],
+            obs_twv_rev: [0; MAX_SEATS],
             obs_known: vec![0u8; MAX_SEATS * MAX_SEATS],
             out_buf: vec![0u8; SGF4_OUT_CAP],
             out_offsets: [0; MAX_SEATS],
@@ -133,6 +136,7 @@ impl Sgf4Encoder {
             self.obs_full_sync[obs] = 1;
             self.obs_last_acked_tick[obs] = 0;
             self.obs_ack_mask[obs] = 0;
+            self.obs_twv_rev[obs] = 0;
         }
     }
 
@@ -777,6 +781,167 @@ pub fn decode_quic_delta(
     })
 }
 
+/// Compact zero-allocation wire block (`TWV1`) for sparse active tower collapses
+/// and 2.5D Victoria Harbour radial wave rings.
+/// Header: magic(4) + tick(4) + tower_rev(2) + wave_rev(2) + tower_count(1) + wave_count(1) + reserved(2) = 16 B.
+/// Each active tower record: 36 B (id, yaw, angle, omega, flags, col_hp[12], cx, cz, h_q16?).
+/// Actually we store compact 40 B: id(4)+cx(4)+cz(4)+h(4)+yaw(4)+angle(4)+omega(4)+col_hp(12)=40? Wait flags+pad: 44 B!
+/// Each active wave ring: 20 B (slot:1, flags:1, pad:2, birth_tick:4, ox:4, oz:4, amp:2, wl:2 -> 20 B).
+pub fn encode_tower_wave_block(state: &RoomState, dst: &mut [u8]) -> usize {
+    use world_core::towers::MAX_ACTIVE_TOWERS;
+    use crate::harbour::MAX_WAVE_RINGS;
+
+    if dst.len() < 16 {
+        return 0;
+    }
+    let mut off = 16usize;
+    let mut tower_count = 0u8;
+    let tn = (state.world.towers.active_count as usize).min(MAX_ACTIVE_TOWERS);
+    for i in 0..tn {
+        let t = &state.world.towers.slots[i];
+        if !t.is_active() {
+            continue;
+        }
+        if off + 44 > dst.len() {
+            break;
+        }
+        dst[off..off + 4].copy_from_slice(&t.tower_id.to_le_bytes());
+        dst[off + 4..off + 8].copy_from_slice(&t.cx_q16.to_le_bytes());
+        dst[off + 8..off + 12].copy_from_slice(&t.cz_q16.to_le_bytes());
+        dst[off + 12..off + 16].copy_from_slice(&t.h_q16.to_le_bytes());
+        dst[off + 16..off + 20].copy_from_slice(&t.topple_yaw_q16.to_le_bytes());
+        dst[off + 20..off + 24].copy_from_slice(&t.topple_angle_q16.to_le_bytes());
+        dst[off + 24..off + 28].copy_from_slice(&t.topple_omega_q16.to_le_bytes());
+        dst[off + 28..off + 40].copy_from_slice(&t.col_hp);
+        dst[off + 40] = t.flags;
+        dst[off + 41] = t.water_emitted;
+        dst[off + 42] = t.cascade_done;
+        dst[off + 43] = i as u8;
+        off += 44;
+        tower_count = tower_count.saturating_add(1);
+    }
+
+    let mut wave_count = 0u8;
+    for i in 0..MAX_WAVE_RINGS {
+        let w = &state.waves.rings[i];
+        if !w.is_active() {
+            continue;
+        }
+        if off + 24 > dst.len() {
+            break;
+        }
+        dst[off] = i as u8;
+        dst[off + 1] = w.flags;
+        dst[off + 2] = 0;
+        dst[off + 3] = 0;
+        dst[off + 4..off + 8].copy_from_slice(&w.birth_tick.to_le_bytes());
+        dst[off + 8..off + 12].copy_from_slice(&w.origin_x_q16.to_le_bytes());
+        dst[off + 12..off + 16].copy_from_slice(&w.origin_z_q16.to_le_bytes());
+        dst[off + 16..off + 20].copy_from_slice(&w.amplitude_q16.to_le_bytes());
+        dst[off + 20..off + 24].copy_from_slice(&w.wavelength_q16.to_le_bytes());
+        off += 24;
+        wave_count = wave_count.saturating_add(1);
+    }
+
+    dst[0..4].copy_from_slice(&TOWER_WAVE_MAGIC.to_le_bytes());
+    dst[4..8].copy_from_slice(&state.tick.to_le_bytes());
+    dst[8..10].copy_from_slice(&state.world.towers.revision.to_le_bytes());
+    dst[10..12].copy_from_slice(&state.waves.revision.to_le_bytes());
+    dst[12] = tower_count;
+    dst[13] = wave_count;
+    dst[14] = 0;
+    dst[15] = 0;
+    off
+}
+
+/// Decode a `TWV1` tower/wave wire block into `state`. Returns `(tower_count, wave_count)`.
+pub fn decode_tower_wave_block(src: &[u8], state: &mut RoomState) -> Option<(u8, u8)> {
+    use world_core::towers::{MAX_ACTIVE_TOWERS, TowerStructureState};
+    use crate::harbour::{HarbourWaveRing, MAX_WAVE_RINGS};
+
+    if src.len() < 16 {
+        return None;
+    }
+    let magic = u32::from_le_bytes([src[0], src[1], src[2], src[3]]);
+    if magic != TOWER_WAVE_MAGIC {
+        return None;
+    }
+    let tower_rev = u16::from_le_bytes([src[8], src[9]]);
+    let wave_rev = u16::from_le_bytes([src[10], src[11]]);
+    let tower_count = src[12];
+    let wave_count = src[13];
+    let mut off = 16usize;
+
+    for _ in 0..tower_count {
+        if off + 44 > src.len() {
+            return None;
+        }
+        let tower_id = u32::from_le_bytes([src[off], src[off + 1], src[off + 2], src[off + 3]]);
+        let cx_q16 = i32::from_le_bytes([src[off + 4], src[off + 5], src[off + 6], src[off + 7]]);
+        let cz_q16 = i32::from_le_bytes([src[off + 8], src[off + 9], src[off + 10], src[off + 11]]);
+        let h_q16 = i32::from_le_bytes([src[off + 12], src[off + 13], src[off + 14], src[off + 15]]);
+        let topple_yaw_q16 = i32::from_le_bytes([src[off + 16], src[off + 17], src[off + 18], src[off + 19]]);
+        let topple_angle_q16 = i32::from_le_bytes([src[off + 20], src[off + 21], src[off + 22], src[off + 23]]);
+        let topple_omega_q16 = i32::from_le_bytes([src[off + 24], src[off + 25], src[off + 26], src[off + 27]]);
+        let mut col_hp = [0u8; 12];
+        col_hp.copy_from_slice(&src[off + 28..off + 40]);
+        let flags = src[off + 40];
+        let water_emitted = src[off + 41];
+        let cascade_done = src[off + 42];
+        let slot = src[off + 43] as usize;
+        if slot < MAX_ACTIVE_TOWERS {
+            let mut t = state.world.towers.slots[slot];
+            if t.tower_id == 0 {
+                t = TowerStructureState::empty();
+            }
+            t.tower_id = tower_id;
+            t.cx_q16 = cx_q16;
+            t.cz_q16 = cz_q16;
+            t.h_q16 = h_q16;
+            t.topple_yaw_q16 = topple_yaw_q16;
+            t.topple_angle_q16 = topple_angle_q16;
+            t.topple_omega_q16 = topple_omega_q16;
+            t.col_hp = col_hp;
+            t.flags = flags;
+            t.water_emitted = water_emitted;
+            t.cascade_done = cascade_done;
+            state.world.towers.slots[slot] = t;
+            if slot + 1 > state.world.towers.active_count as usize {
+                state.world.towers.active_count = (slot + 1) as u16;
+            }
+        }
+        off += 44;
+    }
+    state.world.towers.revision = tower_rev;
+
+    for _ in 0..wave_count {
+        if off + 24 > src.len() {
+            return None;
+        }
+        let slot = src[off] as usize;
+        let flags = src[off + 1];
+        let birth_tick = u32::from_le_bytes([src[off + 4], src[off + 5], src[off + 6], src[off + 7]]);
+        let origin_x_q16 = i32::from_le_bytes([src[off + 8], src[off + 9], src[off + 10], src[off + 11]]);
+        let origin_z_q16 = i32::from_le_bytes([src[off + 12], src[off + 13], src[off + 14], src[off + 15]]);
+        let amplitude_q16 = i32::from_le_bytes([src[off + 16], src[off + 17], src[off + 18], src[off + 19]]);
+        let wavelength_q16 = i32::from_le_bytes([src[off + 20], src[off + 21], src[off + 22], src[off + 23]]);
+        if slot < MAX_WAVE_RINGS {
+            state.waves.rings[slot] = HarbourWaveRing {
+                origin_x_q16,
+                origin_z_q16,
+                birth_tick,
+                amplitude_q16,
+                wavelength_q16,
+                flags,
+                pad: [0; 3],
+            };
+        }
+        off += 24;
+    }
+    state.waves.revision = wave_rev;
+    Some((tower_count, wave_count))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -828,5 +993,30 @@ mod tests {
                 assert_eq!(decoded[s], QuicPilotState::from_room(&room, s));
             }
         }
+    }
+
+    #[test]
+    fn twv1_tower_and_harbour_wave_roundtrip() {
+        use world_core::towers::q16_from_f32;
+        use crate::harbour::WAVE_FLAG_TOWER;
+
+        let world = WorldAsset::empty();
+        let mut src = RoomState::new(&world, 99);
+        src.tick = 42;
+        src.world.towers.register_tower(7, 0, q16_from_f32(100.0), 0, q16_from_f32(0.0), q16_from_f32(4.0), q16_from_f32(4.0), q16_from_f32(30.0));
+        src.world.towers.damage_at(7, q16_from_f32(104.0), 0, 100);
+        src.waves.spawn_f32(120.0, 0.0, 42, 1.2, 10.0, WAVE_FLAG_TOWER);
+
+        let mut buf = [0u8; 512];
+        let n = encode_tower_wave_block(&src, &mut buf);
+        assert_eq!(n, 16 + 44 + 24);
+
+        let mut dst = RoomState::new(&world, 99);
+        let (tc, wc) = decode_tower_wave_block(&buf[..n], &mut dst).unwrap();
+        assert_eq!(tc, 1);
+        assert_eq!(wc, 1);
+        assert_eq!(dst.world.towers.slots[0].tower_id, 7);
+        assert_eq!(dst.world.towers.slots[0].col_hp, src.world.towers.slots[0].col_hp);
+        assert_eq!(dst.waves.rings[0], src.waves.rings[0]);
     }
 }

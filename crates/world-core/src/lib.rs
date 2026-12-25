@@ -3,10 +3,12 @@
 extern crate alloc;
 
 pub mod math;
+pub mod towers;
 
 use alloc::vec;
 use alloc::vec::Vec;
 use math::{det_floor, f32_abs, f32_clamp, f32_max, f32_min};
+use towers::TowerPool;
 
 pub const WPK_MAGIC: u32 = 0x314b_5057; // 'WPK1' LE
 pub const WPK_VERSION: u32 = 1;
@@ -316,6 +318,9 @@ impl WorldAsset {
             if bi >= self.slab_count {
                 continue;
             }
+            if state.towers.is_slab_tilted(bi as u32) {
+                continue;
+            }
             let h = self.bh[bi];
             if h <= top {
                 continue;
@@ -341,6 +346,11 @@ impl WorldAsset {
                 if h <= feet_y + 4.0 || feet_y > 1e6 {
                     top = h;
                 }
+            }
+        }
+        if let Some(ty) = state.towers.max_floor_at(x, z, pad, feet_y) {
+            if ty > top {
+                top = ty;
             }
         }
         top
@@ -585,8 +595,17 @@ impl WorldAsset {
         dz: f32,
         max_t: f32,
     ) -> Option<RayHit> {
-        if self.slab_count == 0 || self.grid_w <= 0 || self.grid_h <= 0 || max_t <= 0.0 {
+        if max_t <= 0.0 {
             return None;
+        }
+        let tilted_hit = state.towers.raycast_tilted(ox, oy, oz, dx, dy, dz, max_t);
+        if self.slab_count == 0 || self.grid_w <= 0 || self.grid_h <= 0 {
+            return tilted_hit.map(|(_slot, tower_id, t)| RayHit {
+                chunk_id: tower_id,
+                slab_idx: u32::MAX,
+                t,
+                point: [ox + dx * t, oy + dy * t, oz + dz * t],
+            });
         }
         let inv_dx = if dx != 0.0 { 1.0 / dx } else { 0.0 };
         let inv_dy = if dy != 0.0 { 1.0 / dy } else { 0.0 };
@@ -603,11 +622,17 @@ impl WorldAsset {
         let cz0 = self.cell_coord(f32_min(oz, z1)).max(min_cz);
         let cz1 = self.cell_coord(f32_max(oz, z1)).min(max_cz);
         if cx0 > cx1 || cz0 > cz1 {
-            return None;
+            return tilted_hit.map(|(_slot, tower_id, t)| RayHit {
+                chunk_id: tower_id,
+                slab_idx: u32::MAX,
+                t,
+                point: [ox + dx * t, oy + dy * t, oz + dz * t],
+            });
         }
 
-        let mut best_t = max_t;
+        let mut best_t = tilted_hit.map(|(_, _, t)| t).unwrap_or(max_t);
         let mut best_slab: i32 = -1;
+        let mut best_tower: Option<u32> = tilted_hit.map(|(_, tid, _)| tid);
         let mut cur_cx = self.cell_coord(ox);
         let mut cur_cz = self.cell_coord(oz);
         let step_x = if dx > 0.0 { 1 } else if dx < 0.0 { -1 } else { 0 };
@@ -639,13 +664,13 @@ impl WorldAsset {
                     let s1 = (self.cell_offsets[ci + 1] as usize).min(self.cell_slabs.len());
                     for k in s0..s1 {
                         let bi = self.cell_slabs[k] as usize;
-                        if bi >= self.slab_count {
+                        if bi >= self.slab_count || state.towers.is_slab_tilted(bi as u32) {
                             continue;
                         }
                         let t = self.ray_hit_slab(
                             bi, ox, oy, oz, dx, dy, dz, inv_dx, inv_dy, inv_dz, CONTACT_MARGIN, best_t,
                         );
-                        if t < best_t || (t == best_t && best_slab < 0) {
+                        if t < best_t || (t == best_t && best_slab < 0 && best_tower.is_none()) {
                             let gid = self.slab_grid[bi] as usize;
                             if gid > 0 && gid <= self.grids.len() {
                                 let g = &self.grids[gid - 1];
@@ -658,6 +683,7 @@ impl WorldAsset {
                             }
                             best_t = t;
                             best_slab = bi as i32;
+                            best_tower = None;
                         }
                     }
                 }
@@ -676,7 +702,12 @@ impl WorldAsset {
         }
 
         if best_slab < 0 {
-            return None;
+            return best_tower.map(|tower_id| RayHit {
+                chunk_id: tower_id,
+                slab_idx: u32::MAX,
+                t: best_t,
+                point: [ox + dx * best_t, oy + dy * best_t, oz + dz * best_t],
+            });
         }
         let hx = ox + dx * best_t;
         let hy = oy + dy * best_t;
@@ -740,6 +771,7 @@ pub struct WorldState {
     pub dmg_vals: Vec<u16>,
     pub dmg_len: usize,
     pub dmg_revision: u32,
+    pub towers: TowerPool,
 }
 
 impl WorldState {
@@ -751,6 +783,7 @@ impl WorldState {
             dmg_vals: vec![0u16; MAX_DAMAGE_ENTRIES],
             dmg_len: 0,
             dmg_revision: 0,
+            towers: TowerPool::new(),
         }
     }
 
@@ -759,6 +792,7 @@ impl WorldState {
         self.chunk_bits.fill(0);
         self.dmg_len = 0;
         self.dmg_revision = 0;
+        self.towers.reset();
     }
 
     #[inline(always)]
@@ -772,11 +806,16 @@ impl WorldState {
         }
         self.dmg_len = n;
         self.dmg_revision = other.dmg_revision;
+        self.towers.copy_from(&other.towers);
     }
 
     #[inline(always)]
     pub fn approx_bytes(&self) -> usize {
-        self.chunk_bits.len() * 4 + self.dmg_ids.len() * 4 + self.dmg_vals.len() * 2 + 16
+        self.chunk_bits.len() * 4
+            + self.dmg_ids.len() * 4
+            + self.dmg_vals.len() * 2
+            + 16
+            + core::mem::size_of::<TowerPool>()
     }
 
     #[inline(always)]
@@ -952,5 +991,77 @@ mod tests {
         // Breached chunk now lets rays pass through.
         let after = world.raycast_segment(&st, 0.0, 5.0, 4.0, 10.0, 0.0, 0.0, 1.0);
         assert!(after.is_none());
+    }
+
+    #[test]
+    fn tower_asymmetric_topple_opposite_direction_and_tilted_obb() {
+        use towers::{Q16_HALF_PI, TOWER_FLAG_FALLEN, TOWER_FLAG_SECONDARY, TowerStructureState, q16_from_f32, q16_sin_cos, q16_to_f32};
+        assert_eq!(core::mem::size_of::<TowerStructureState>(), 60);
+
+        let world = WorldAsset::empty();
+        let mut st_east = WorldState::new(4096);
+        st_east.towers.register_tower(
+            10, 0,
+            q16_from_f32(100.0), 0, q16_from_f32(0.0),
+            q16_from_f32(4.0), q16_from_f32(4.0), q16_from_f32(30.0),
+        ).unwrap();
+        // Destroy East columns (0, 1, 7) -> topple must lean EAST (+X).
+        st_east.towers.damage_at(10, q16_from_f32(104.0), q16_from_f32(0.0), 100);
+        st_east.towers.damage_at(10, q16_from_f32(104.0), q16_from_f32(4.0), 100);
+        st_east.towers.damage_at(10, q16_from_f32(104.0), q16_from_f32(-4.0), 100);
+        assert!(st_east.towers.slots[0].is_tilting());
+        let (sy_e, _cy_e) = q16_sin_cos(st_east.towers.slots[0].topple_yaw_q16);
+        assert!(q16_to_f32(sy_e) > 0.85, "east damage must topple toward +X, got sin_yaw={}", q16_to_f32(sy_e));
+
+        // Opposite damage: destroy West columns (3, 4, 5) -> topple must lean WEST (-X).
+        let mut st_west = WorldState::new(4096);
+        st_west.towers.register_tower(
+            11, 0,
+            q16_from_f32(100.0), 0, q16_from_f32(0.0),
+            q16_from_f32(4.0), q16_from_f32(4.0), q16_from_f32(30.0),
+        ).unwrap();
+        st_west.towers.damage_at(11, q16_from_f32(96.0), q16_from_f32(0.0), 100);
+        st_west.towers.damage_at(11, q16_from_f32(96.0), q16_from_f32(4.0), 100);
+        st_west.towers.damage_at(11, q16_from_f32(96.0), q16_from_f32(-4.0), 100);
+        assert!(st_west.towers.slots[0].is_tilting());
+        let (sy_w, _cy_w) = q16_sin_cos(st_west.towers.slots[0].topple_yaw_q16);
+        assert!(q16_to_f32(sy_w) < -0.85, "west damage must topple toward -X, got sin_yaw={}", q16_to_f32(sy_w));
+
+        // Step East tower until fallen and verify tilted OBB raycast & water splash.
+        let mut water_ev = [(0i32, 0i32, 0i32); 4];
+        let mut saw_water = false;
+        for _ in 0..300 {
+            let (_imp, wn) = st_east.towers.step_all_ticks(&mut water_ev);
+            if wn > 0 {
+                saw_water = true;
+            }
+        }
+        assert!(saw_water, "falling harbour tower must emit water impact");
+        assert_eq!(st_east.towers.slots[0].topple_angle_q16, Q16_HALF_PI);
+        assert_ne!(st_east.towers.slots[0].flags & TOWER_FLAG_FALLEN, 0);
+
+        // Ray firing vertically down onto x=118 (where fallen tower lies East of x=100) must HIT!
+        let fallen_hit = world.raycast_segment(&st_east, 118.0, 20.0, 0.0, 0.0, -1.0, 0.0, 40.0);
+        assert!(fallen_hit.is_some(), "fallen tower OBB must block rays");
+        assert_eq!(fallen_hit.unwrap().chunk_id, 10);
+
+        // Ray firing vertically down on the opposite side (x=82) must MISS!
+        let miss_hit = world.raycast_segment(&st_east, 82.0, 20.0, 0.0, 0.0, -1.0, 0.0, 40.0);
+        assert!(miss_hit.is_none());
+
+        // Secondary neighbor cascade (strictly 1 hop, zero runaway cascade).
+        let mut casc = WorldState::new(4096);
+        casc.towers.register_tower(20, 0, q16_from_f32(100.0), 0, 0, q16_from_f32(4.0), q16_from_f32(4.0), q16_from_f32(32.0)).unwrap();
+        casc.towers.register_tower(21, 1, q16_from_f32(118.0), 0, 0, q16_from_f32(4.0), q16_from_f32(4.0), q16_from_f32(32.0)).unwrap();
+        casc.towers.register_tower(22, 2, q16_from_f32(136.0), 0, 0, q16_from_f32(4.0), q16_from_f32(4.0), q16_from_f32(32.0)).unwrap();
+        casc.towers.damage_at(20, q16_from_f32(104.0), 0, 100);
+        casc.towers.damage_at(20, q16_from_f32(104.0), q16_from_f32(4.0), 100);
+        casc.towers.damage_at(20, q16_from_f32(104.0), q16_from_f32(-4.0), 100);
+        for _ in 0..300 {
+            casc.towers.step_all_ticks(&mut water_ev);
+        }
+        assert_ne!(casc.towers.slots[1].flags & TOWER_FLAG_SECONDARY, 0, "neighbor 21 must receive secondary damage");
+        assert!(casc.towers.slots[1].total_hp() < 1200, "neighbor 21 must lose column HP");
+        assert_eq!(casc.towers.slots[2].flags & TOWER_FLAG_SECONDARY, 0, "cascade must stop after 1 hop");
     }
 }

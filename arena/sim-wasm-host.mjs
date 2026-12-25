@@ -61,6 +61,12 @@ import {
 export * from './sim-constants.mjs'
 
 export const PLAYER_STRIDE = 52
+export const TOWER_STRIDE_I32 = 15 // 60 bytes per TowerStructureState
+export const HARBOUR_WAVE_STRIDE_I32 = 6 // 24 bytes per HarbourWaveRing
+export const MAX_ACTIVE_TOWERS = 64
+export const MAX_WAVE_RINGS = 8
+export const Q16_ONE = 65536
+const Q16_INV = 1 / Q16_ONE
 const SHIELD_ROW_FLOATS = 8
 const DOWN_HEAL_ROW_FLOATS = 10
 const CLASH_ROW_FLOATS = 9
@@ -80,6 +86,7 @@ let _wasm = null
 let _mem = null
 let _cachedBuf = null
 let _f32 = null
+let _i32 = null
 let _u32 = null
 let _u8 = null
 let _kernelPtr = 0
@@ -88,9 +95,10 @@ let _initPromise = null
 
 function bindViews(wasm) {
   const buf = wasm.memory.buffer
-  if (_cachedBuf === buf && _f32 && _u32 && _u8) return
+  if (_cachedBuf === buf && _f32 && _i32 && _u32 && _u8) return
   _cachedBuf = buf
   _f32 = new Float32Array(buf)
+  _i32 = new Int32Array(buf)
   _u32 = new Uint32Array(buf)
   _u8 = new Uint8Array(buf)
 }
@@ -335,6 +343,79 @@ export function createWasmAuthoritativeRoom({ seed = 0x5d602027, worldpackBytes 
     },
     stepAndEncode: dt => ex.sim_step_and_encode(dt),
     stepOnly: dt => ex.sim_step_only(dt),
+    tick: () => ex.sim_tick() >>> 0,
+    registerTower: (towerId, slabIdx, cx, cy, cz, hw, hd, h) => {
+      return ex.sim_register_tower(towerId >>> 0, slabIdx >>> 0, cx, cy, cz, hw, hd, h) | 0
+    },
+    damageTowerColumn: (towerId, hx, hy, hz, amount) => {
+      const packed = ex.sim_damage_tower_column(towerId >>> 0, hx, hy, hz, amount >>> 0) >>> 0
+      if (packed === 0xffffffff) return null
+      return {
+        col: packed & 0xff,
+        tiltingNow: ((packed >> 8) & 1) !== 0,
+        slot: (packed >> 16) & 0xffff
+      }
+    },
+    towersCount: () => ex.sim_towers_count() >>> 0,
+    towersView() {
+      bindViews(ex)
+      const count = ex.sim_towers_count() >>> 0
+      const ptr = ex.sim_towers_ptr() >>> 0
+      return new Int32Array(_mem.buffer, ptr, count * TOWER_STRIDE_I32)
+    },
+    readTower(slot, out) {
+      bindViews(ex)
+      const ptr = (ex.sim_towers_ptr() >>> 0) >> 2
+      const o = ptr + slot * TOWER_STRIDE_I32
+      const res = out || { colHp: new Uint8Array(12) }
+      res.towerId = _u32[o]
+      res.slabIdx = _u32[o + 1]
+      res.cx = _i32[o + 2] * Q16_INV
+      res.cy = _i32[o + 3] * Q16_INV
+      res.cz = _i32[o + 4] * Q16_INV
+      res.hw = _i32[o + 5] * Q16_INV
+      res.hd = _i32[o + 6] * Q16_INV
+      res.h = _i32[o + 7] * Q16_INV
+      res.toppleYaw = _i32[o + 8] * Q16_INV
+      res.toppleAngle = _i32[o + 9] * Q16_INV
+      res.toppleOmega = _i32[o + 10] * Q16_INV
+      const byteOff = (o + 11) * 4
+      for (let k = 0; k < 12; k++) res.colHp[k] = _u8[byteOff + k]
+      const tail = _u32[o + 14]
+      res.flags = tail & 0xff
+      res.waterEmitted = (tail >> 8) & 0xff
+      res.cascadeDone = (tail >> 16) & 0xff
+      return res
+    },
+    spawnHarbourWave: (x, z, amplitude = 1.0, wavelength = 8.0, flags = 2) => {
+      return ex.sim_spawn_harbour_wave(x, z, amplitude, wavelength, flags >>> 0) >>> 0
+    },
+    sampleHarbourWaveY: (x, z) => ex.sim_sample_harbour_wave_y(x, z),
+    harbourWavesView() {
+      bindViews(ex)
+      const cap = ex.sim_harbour_waves_cap() >>> 0
+      const ptr = ex.sim_harbour_waves_ptr() >>> 0
+      return new Int32Array(_mem.buffer, ptr, cap * HARBOUR_WAVE_STRIDE_I32)
+    },
+    readHarbourWaves(outRings) {
+      bindViews(ex)
+      const cap = ex.sim_harbour_waves_cap() >>> 0
+      const ptr = (ex.sim_harbour_waves_ptr() >>> 0) >> 2
+      const arr = outRings || Array.from({ length: cap }, () => ({}))
+      for (let i = 0; i < cap; i++) {
+        const o = ptr + i * HARBOUR_WAVE_STRIDE_I32
+        const r = arr[i] || (arr[i] = {})
+        const flags = _u32[o + 5] & 0xff
+        r.x = _i32[o] * Q16_INV
+        r.z = _i32[o + 1] * Q16_INV
+        r.birthTick = _u32[o + 2]
+        r.amplitude = _i32[o + 3] * Q16_INV
+        r.wavelength = _i32[o + 4] * Q16_INV
+        r.flags = flags
+        r.active = (flags & 1) !== 0
+      }
+      return arr
+    },
     playerSlabView() {
       bindViews(ex)
       return new Float32Array(_mem.buffer, slabPtr, 100 * PLAYER_STRIDE)

@@ -5,6 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use world_core::{WorldAsset, WorldState};
 
+use crate::harbour::HarbourWavePool;
 use crate::unit_table::UnitTable;
 use crate::{DT, LAG_HISTORY_CAP, MAX_PODS, MAX_PROJ, MAX_SEATS, PilotInput, RoomState};
 
@@ -24,6 +25,7 @@ pub struct RoomSnapshot {
     pub rng_state: u32,
     pub simd_probe_acc: u64,
     pub world: WorldState,
+    pub waves: HarbourWavePool,
 
     pub occupied: [u8; MAX_SEATS],
     pub team: [u8; MAX_SEATS],
@@ -132,6 +134,7 @@ impl RoomSnapshot {
             rng_state: 0,
             simd_probe_acc: 0,
             world: WorldState::new(max_chunk_id),
+            waves: HarbourWavePool::new(),
 
             occupied: [0; MAX_SEATS],
             team: [0; MAX_SEATS],
@@ -245,6 +248,7 @@ impl RoomSnapshot {
         self.rng_state = r.rng.state;
         self.simd_probe_acc = r.simd_probe_acc;
         self.world.copy_from(&r.world);
+        self.waves.copy_from(&r.waves);
 
         self.occupied = r.occupied;
         self.team = r.team;
@@ -350,6 +354,7 @@ impl RoomSnapshot {
         r.rng.state = self.rng_state;
         r.simd_probe_acc = self.simd_probe_acc;
         r.world.copy_from(&self.world);
+        r.waves.copy_from(&self.waves);
 
         r.occupied = self.occupied;
         r.team = self.team;

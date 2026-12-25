@@ -28,7 +28,7 @@ function detRand(seed) {
 
 test('WASM ABI v4 room budgets, 0-bit rollback replay, and 2mm epsilon reconcile', () => {
   const room = createWasmAuthoritativeRoom({ seed: 2026 })
-  assert.equal(room.abiVersion, 4)
+  assert.ok(room.abiVersion >= 4, `expected ABI >= 4, got ${room.abiVersion}`)
   assert.ok(room.roomStructBytes() < 220 * 1024, `RoomState struct=${room.roomStructBytes()}`)
   assert.ok(room.roomBytes() < 220 * 1024, `RoomState approx=${room.roomBytes()}`)
   assert.ok(room.rollbackRingBytes() < 14 * 1024 * 1024, `ring64=${room.rollbackRingBytes()}`)

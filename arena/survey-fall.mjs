@@ -791,3 +791,80 @@ export function fallingSurvey(scene,light,sources) {
 
   return {prepare,update,clear,invalidate,dispose}
 }
+
+// Deterministic Q16.16 hinge-topple pose encoder matching Rust `TowerStructureState` (60 B = 15 x i32).
+// Writes 16 floats into `out` at `offset` with zero heap allocation and zero NodeMaterial mutation.
+const TOWER_Q16_INV = 1 / 65536
+export function writeTopplePose(out, offset, tower) {
+  const cx = tower.cx ?? 0
+  const cy = tower.cy ?? 0
+  const cz = tower.cz ?? 0
+  const hw = tower.hw ?? 4
+  const hd = tower.hd ?? 4
+  const h = tower.h ?? 20
+  const yaw = tower.toppleYaw ?? 0
+  const angle = tower.toppleAngle ?? 0
+  const sy = Math.sin(yaw)
+  const cyw = Math.cos(yaw)
+  // Rotate local +Y toward horizontal fall vector (sy, 0, cyw) by `angle`:
+  // hinge axis = (cyw, 0, -sy).
+  const half = angle * 0.5
+  const sh = Math.sin(half)
+  const ch = Math.cos(half)
+  const qx = cyw * sh
+  const qy = 0
+  const qz = -sy * sh
+  const qw = ch
+  // Mid-height pivot center: base + rotated up * (h * 0.5).
+  const st = Math.sin(angle)
+  const ct = Math.cos(angle)
+  const mid = h * 0.5
+  out[offset] = cx + sy * st * mid
+  out[offset + 1] = cy + ct * mid
+  out[offset + 2] = cz + cyw * st * mid
+  out[offset + 3] = Math.max(hw, hd)
+  out[offset + 4] = qx
+  out[offset + 5] = qy
+  out[offset + 6] = qz
+  out[offset + 7] = qw
+  out[offset + 8] = hw * 2
+  out[offset + 9] = h
+  out[offset + 10] = hd * 2
+  out[offset + 11] = (tower.flags & 4) ? -1 : 0
+  out[offset + 12] = 0
+  out[offset + 13] = 0
+  out[offset + 14] = 1
+  out[offset + 15] = Math.min(1, Math.max(0, angle / (Math.PI * 0.5)))
+  return out
+}
+
+const _tmpTower = {
+  towerId: 0, cx: 0, cy: 0, cz: 0, hw: 4, hd: 4, h: 20,
+  toppleYaw: 0, toppleAngle: 0, flags: 0
+}
+
+// Convert zero-copy WASM Int32Array view (`count * 15` i32s) into instanced tower topple rows.
+export function syncWasmTowers(towerI32, count, outData, maxRows = 16) {
+  if (!towerI32 || !outData || !(count > 0)) return 0
+  let written = 0
+  const limitRows = Math.min(count, maxRows)
+  for (let i = 0; i < limitRows; i++) {
+    const o = i * 15
+    if (o + 14 >= towerI32.length) break
+    const flags = towerI32[o + 14] & 0xff
+    if ((flags & 1) === 0 || (flags & (2 | 4 | 8)) === 0) continue
+    _tmpTower.towerId = towerI32[o] >>> 0
+    _tmpTower.cx = towerI32[o + 2] * TOWER_Q16_INV
+    _tmpTower.cy = towerI32[o + 3] * TOWER_Q16_INV
+    _tmpTower.cz = towerI32[o + 4] * TOWER_Q16_INV
+    _tmpTower.hw = towerI32[o + 5] * TOWER_Q16_INV
+    _tmpTower.hd = towerI32[o + 6] * TOWER_Q16_INV
+    _tmpTower.h = towerI32[o + 7] * TOWER_Q16_INV
+    _tmpTower.toppleYaw = towerI32[o + 8] * TOWER_Q16_INV
+    _tmpTower.toppleAngle = towerI32[o + 9] * TOWER_Q16_INV
+    _tmpTower.flags = flags
+    writeTopplePose(outData, written * 16, _tmpTower)
+    written++
+  }
+  return written
+}

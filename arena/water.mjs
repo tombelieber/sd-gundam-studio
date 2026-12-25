@@ -4,7 +4,7 @@ import {
 import {clashSite} from './clash-site.mjs'
 import {surf} from './water-surf.mjs'
 import {rippleField} from './water-ripples.mjs'
-import {pilotPressure, seaLevel} from './water-height.mjs'
+import {pilotPressure, seaLevel, MAX_WAVE_RINGS, HARBOUR_WAVE_SPEED, HARBOUR_WAVE_MAX_AGE} from './water-height.mjs'
 import {planarMirror} from './water-mirror.mjs'
 import {vertexShader,fragmentShader} from './water-shader.mjs'
 import {bubbles,capillaries,edgeDistance,shoreWidth,shoreDepth,shoreRadius} from './water-textures.mjs'
@@ -131,6 +131,11 @@ function makeWaterNodeMaterial(rt, uniforms) {
   const uDelta = bindU(uniforms.uDelta, new Vector4())
   const uReflected = bindBool(uniforms.uReflected)
   const uHasSky = bindBool(uniforms.uHasSky)
+
+  // Single pre-allocated 8-ring StorageBufferAttribute (zero BindGroup churn,
+  // zero shader recompiles, programsDelta === 0, zero enumerable NodeMaterial props).
+  const waveRingStorage = uniforms._wgWaveRingStorage
+  const uWaveRings = TSL.storage(waveRingStorage, 'vec4', MAX_WAVE_RINGS * 2).toReadOnly()
 
   const uField = bindTex(uniforms.uField)
   const uSlopes = bindTex(uniforms.uSlopes)
@@ -347,8 +352,40 @@ function makeWaterNodeMaterial(rt, uniforms) {
   material.vertexNode = Fn(() => {
     const p = positionGeometry.add(modelWorldMatrix[3].xyz).toVar()
     const jet = harbourJet(p.xz, uJet, uTime)
-    const height = harbourSpectrum(p.xz, uTime, uWind, uRain, float(0.0)).x.add(jet.x).toVar()
-    const wake = jet.yzw.toVar()
+    const impLift = float(0.0).toVar()
+    const impSlope = vec2(0.0).toVar()
+    const impFoam = float(0.0).toVar()
+    TSL.Loop({ start: 0, end: MAX_WAVE_RINGS, type: 'int', condition: '<' }, ({ i }) => {
+      const pos = uWaveRings.element(i.mul(2))
+      const cfg = uWaveRings.element(i.mul(2).add(1))
+      If(cfg.y.greaterThan(0.5).and(pos.z.greaterThanEqual(0.0)).and(pos.z.lessThan(HARBOUR_WAVE_MAX_AGE)), () => {
+        const d = p.xz.sub(pos.xy)
+        const r2 = dot(d, d)
+        If(r2.lessThan(57600.0), () => {
+          const r = sqrt(r2)
+          const wl = max(2.0, cfg.x)
+          const front = cfg.z.mul(pos.z)
+          const u = r.sub(front).div(wl)
+          If(abs(u).lessThan(2.0), () => {
+            const hu = u.mul(0.5)
+            const om = max(0.0, float(1.0).sub(hu.mul(hu)))
+            const env = om.mul(om).div(float(1.0).add(pos.z.mul(0.45)))
+            const phase = u.mul(3.14159265)
+            const cs = cos(phase)
+            const sn = sin(phase)
+            const ae = pos.w.mul(env)
+            impLift.addAssign(ae.mul(cs))
+            impFoam.addAssign(ae.mul(max(0.0, cs.mul(0.8).add(abs(sn).mul(0.25)))))
+            If(r.greaterThan(0.25), () => {
+              const sMag = ae.negate().mul(float(3.14159265).div(wl)).mul(sn)
+              impSlope.addAssign(d.div(r).mul(sMag))
+            })
+          })
+        })
+      })
+    })
+    const height = harbourSpectrum(p.xz, uTime, uWind, uRain, float(0.0)).x.add(jet.x).add(impLift).toVar()
+    const wake = jet.yzw.add(vec3(impSlope, impFoam)).toVar()
     If(uPatch.z.greaterThan(0.0), () => {
       const fuv = p.xz.sub(uPatch.xy).mul(uPatch.z)
       const edge = min(fuv, vec2(1.0).sub(fuv))
@@ -506,6 +543,10 @@ export function water(scene,renderer,pacer=null,options=null) {
   const reflection = planarMirror(scene,mirrorRenderer,seaLevel,true,pacer,{coarseMobile,throttle:options?.mirrorThrottle??null})
   const field = rippleField()
   const drift = new Vector2(), wind = new Vector2()
+  const waveRingPos = Array.from({ length: MAX_WAVE_RINGS }, () => new Vector4())
+  const waveRingCfg = Array.from({ length: MAX_WAVE_RINGS }, () => new Vector4(8, 0, HARBOUR_WAVE_SPEED, 0))
+  const waveRingFlat = new Float32Array(MAX_WAVE_RINGS * 8)
+  const waveRingStorage = rt ? new rt.WebGPU.StorageBufferAttribute(waveRingFlat, 4) : null
   const uniforms = {
     ...UniformsUtils.clone(UniformsLib.fog),
     uSlopes:{value:capillaries()}, uBubbles:{value:bubbles()}, uEdge:{value:edgeDistance()},
@@ -515,9 +556,50 @@ export function water(scene,renderer,pacer=null,options=null) {
     uField:{value:field.texture}, uPatch:{value:field.region},
     uJet:{value:new Vector4()}, uSun:{value:new Vector3()}, uTime:{value:0}, uRain:{value:0}, uCloud:{value:0},
     uStrike:{value:new Vector3()}, uFlash:{value:0}, uNight:{value:0}, uWind:{value:wind}, uDrift:{value:drift},
+    uWaveRingPos:{value:waveRingPos}, uWaveRingCfg:{value:waveRingCfg},
+    _wgWaveRingStorage: waveRingStorage,
   }
   const breakers = surf(scene,mirrorRenderer,uniforms)
   const material = rt ? makeWaterNodeMaterial(rt, uniforms) : new ShaderMaterial({uniforms,vertexShader,fragmentShader,fog:true})
+  if (waveRingStorage) delete uniforms._wgWaveRingStorage
+
+  function setWaveRings(rings, simTime = 0) {
+    let dirty = false
+    for (let i = 0; i < MAX_WAVE_RINGS; i++) {
+      const r = rings && i < rings.length ? rings[i] : null
+      const active = r && (r.active || (r.flags & 1)) ? 1 : 0
+      const age = active
+        ? (Number.isFinite(r.ageSec) ? r.ageSec
+          : Number.isFinite(r.birthTime) ? (simTime - r.birthTime)
+          : Number.isFinite(r.birthTick) ? (simTime - r.birthTick / 60)
+          : -1)
+        : -1
+      const valid = active && age >= 0 && age < HARBOUR_WAVE_MAX_AGE ? 1 : 0
+      const ox = valid ? (r.x || 0) : 0
+      const oz = valid ? (r.z || 0) : 0
+      const amp = valid ? (r.amplitude || 0) : 0
+      const wl = valid ? Math.max(2, r.wavelength || 8) : 8
+      const spd = valid ? (r.speed || HARBOUR_WAVE_SPEED) : HARBOUR_WAVE_SPEED
+      const fl = valid ? (r.flags || 1) : 0
+      const vp = waveRingPos[i], vc = waveRingCfg[i]
+      if (vp.x !== ox || vp.y !== oz || vp.z !== (valid ? age : 0) || vp.w !== amp ||
+          vc.x !== wl || vc.y !== valid || vc.z !== spd || vc.w !== fl) {
+        vp.set(ox, oz, valid ? age : 0, amp)
+        vc.set(wl, valid, spd, fl)
+        const o = i * 8
+        waveRingFlat[o] = ox
+        waveRingFlat[o + 1] = oz
+        waveRingFlat[o + 2] = valid ? age : 0
+        waveRingFlat[o + 3] = amp
+        waveRingFlat[o + 4] = wl
+        waveRingFlat[o + 5] = valid
+        waveRingFlat[o + 6] = spd
+        waveRingFlat[o + 7] = fl
+        dirty = true
+      }
+    }
+    if (dirty && waveRingStorage) waveRingStorage.needsUpdate = true
+  }
   const mesh = new Mesh(seaGrid(coarseMobile),material)
   mesh.name = 'Victoria Harbour • wave field'
   mesh.frustumCulled = false
@@ -531,6 +613,7 @@ export function water(scene,renderer,pacer=null,options=null) {
   function update(t,dt,camera,weather,state,me,pressure) {
     const p = camera.position
     const inInlandClash = Boolean(state?.clash && p.y < 48)
+    if (state?.harbourWaves) setWaveRings(state.harbourWaves, Number.isFinite(state.time) ? state.time : t)
     if(pressure)uniforms.uJet.value.copy(pressure)
     else pilotPressure(uniforms.uJet.value, me)
     const auxBusy = Boolean(scene.userData?.shadowBusyFrame || scene.userData?.mirrorBusyFrame || scene.userData?.pacerBusyFrame)
@@ -571,7 +654,7 @@ export function water(scene,renderer,pacer=null,options=null) {
   }
 
   return {
-    update, reflection, mirrorQuality, impacts:field.impacts, clear:field.clear,
+    update, reflection, mirrorQuality, impacts:field.impacts, clear:field.clear, setWaveRings,
     setQuality(q) { quality = q },
     dispose() {
       mesh.removeFromParent()

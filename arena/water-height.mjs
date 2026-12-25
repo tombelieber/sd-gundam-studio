@@ -1,6 +1,62 @@
 // One unit = 5 m. A fixed set of travelling directions lets gusts redistribute
 // energy without rotating the phase field (and sliding boats across waves).
 export const seaLevel = -3
+export const MAX_WAVE_RINGS = 8
+export const HARBOUR_WAVE_SPEED = 18
+export const HARBOUR_WAVE_MAX_AGE = 8
+
+// Zero-allocation deterministic JS mirror of Rust `crates/sim-core/src/harbour.rs`.
+// Each ring object: { x, z, ageSec (or birthTick/60), amplitude, wavelength, active/flags }.
+export function sampleImpulseWaves(out, x, z, t, rings) {
+  let lift = 0, sx = 0, sz = 0, crest = 0
+  if (rings && rings.length) {
+    const n = Math.min(MAX_WAVE_RINGS, rings.length)
+    for (let i = 0; i < n; i++) {
+      const rObj = rings[i]
+      if (!rObj || (!rObj.active && !(rObj.flags & 1))) continue
+      const age = Number.isFinite(rObj.ageSec)
+        ? rObj.ageSec
+        : Number.isFinite(rObj.birthTime) ? (t - rObj.birthTime)
+        : Number.isFinite(rObj.birthTick) ? (t - rObj.birthTick / 60)
+        : -1
+      if (!(age >= 0 && age < HARBOUR_WAVE_MAX_AGE)) continue
+      const dx = x - rObj.x
+      const dz = z - rObj.z
+      const distSq = dx * dx + dz * dz
+      if (distSq > 240 * 240) continue
+      const dist = Math.sqrt(distSq)
+      const wl = Math.max(2, rObj.wavelength || 8)
+      const front = HARBOUR_WAVE_SPEED * age
+      const u = (dist - front) / wl
+      if (Math.abs(u) >= 2) continue
+      const hu = u * 0.5
+      const om = 1 - hu * hu
+      const env = (om * om) / (1 + 0.45 * age)
+      const amp = rObj.amplitude || 0
+      const phase = Math.PI * u
+      const cs = Math.cos(phase)
+      const sn = Math.sin(phase)
+      lift += amp * env * cs
+      const foam = amp * env * Math.max(0, cs * 0.8 + 0.25 * Math.abs(sn))
+      crest += foam
+      if (dist > 0.25) {
+        const slopeMag = -amp * env * (Math.PI / wl) * sn
+        sx += slopeMag * (dx / dist)
+        sz += slopeMag * (dz / dist)
+      }
+    }
+  }
+  if (out) {
+    out.lift = lift
+    out.sx = sx
+    out.sz = sz
+    out.crest = crest
+    return out
+  }
+  return lift
+}
+
+const _impTmp = { lift: 0, sx: 0, sz: 0, crest: 0 }
 
 // Length, propagation angle, amplitude in a fresh breeze, phase.
 // The small second harmonic sharpens crests while keeping the mean at sea level.
@@ -18,7 +74,7 @@ const spectrum = [
   return { dx: Math.cos(theta), dz: Math.sin(theta), k, amp, phase, omega: Math.sqrt(9.81 / 5 * k) }
 })
 
-export function waveHeight(x, z, t, weather) {
+export function waveHeight(x, z, t, weather, rings = null) {
   const u = weather.windX, v = weather.windZ
   const speed = Math.max(.001, Math.hypot(u, v))
   const energy = .47 + .77 * Math.min(1, speed / 15) + .32 * weather.rain
@@ -27,6 +83,9 @@ export function waveHeight(x, z, t, weather) {
     const along = Math.max(0, (dx * u + dz * v) / speed)
     const s = Math.sin(k * (dx * x + dz * z) + phase - omega * t)
     y += amp * (.35 + .88 * along * along) * (s + .12 * (2 * s * s - 1)) * energy
+  }
+  if (rings && rings.length) {
+    y += sampleImpulseWaves(_impTmp, x, z, t, rings).lift
   }
   return y
 }
@@ -116,5 +175,44 @@ vec4 harbourSpectrum(vec2 xz, float t, vec2 wind, float rain, float footprint) {
 }
 vec4 harbourWave(vec2 xz, float t, vec2 wind, float rain) {
   return harbourSpectrum(xz,t,wind,rain,0.);
+}
+`
+
+export const harbourImpulseGLSL = `
+uniform vec4 uWaveRingPos[8];
+uniform vec4 uWaveRingCfg[8];
+vec4 harbourImpulse(vec2 wp) {
+  float lift = 0.0;
+  vec2 slope = vec2(0.0);
+  float foam = 0.0;
+  for (int i = 0; i < 8; i++) {
+    vec4 cfg = uWaveRingCfg[i];
+    if (cfg.y < 0.5) continue;
+    vec4 pos = uWaveRingPos[i];
+    float age = pos.z;
+    if (age < 0.0 || age >= 8.0) continue;
+    vec2 d = wp - pos.xy;
+    float r2 = dot(d, d);
+    if (r2 > 57600.0) continue;
+    float r = sqrt(r2);
+    float wl = max(2.0, cfg.x);
+    float front = cfg.z * age;
+    float u = (r - front) / wl;
+    if (abs(u) >= 2.0) continue;
+    float hu = u * 0.5;
+    float om = max(0.0, 1.0 - hu * hu);
+    float env = (om * om) / (1.0 + 0.45 * age);
+    float phase = 3.14159265 * u;
+    float cs = cos(phase);
+    float sn = sin(phase);
+    float ae = pos.w * env;
+    lift += ae * cs;
+    foam += ae * max(0.0, cs * 0.8 + 0.25 * abs(sn));
+    if (r > 0.25) {
+      float slopeMag = -ae * (3.14159265 / wl) * sn;
+      slope += slopeMag * (d / r);
+    }
+  }
+  return vec4(lift, slope, foam);
 }
 `
