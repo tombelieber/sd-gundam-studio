@@ -585,7 +585,7 @@ const PREPARE_DYNAMIC_HUD_EXPR = `(() => {
 
   // Position pilot near ceiling facing ICC so DESCEND flightWarning & ICC bearing render simultaneously
   const posed = typeof window.__arenaDebug?.setPilotPose === 'function'
-    ? Boolean(window.__arenaDebug.setPilotPose({ x: -129.33, y: 152, z: -100, yaw: 0, pitch: -0.30, vx: 0, vy: 5, vz: 0 }))
+    ? Boolean(window.__arenaDebug.setPilotPose({ x: -129.33, y: 217, z: -100, yaw: 0, pitch: -0.30, vx: 0, vy: 5, vz: 0 }))
     : false;
   void document.body.offsetHeight;
   return { posed };
