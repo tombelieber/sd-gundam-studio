@@ -157,8 +157,41 @@ export function createCartridgePlayer(rig, asset, specOverride = null) {
   const headNode = byName[caps.hasLegacyBodyFrame ? 'Helmet' : 'Head'] || null
   const dirScratch = { x: 0, y: 0, z: 0 }
   const condScratch = { x: 0, y: 0, z: 0, w: 0, r: 0, g: 0, b: 0 }
+  const dmgScratch = { tier: 0, ratio: 1, wear: 0, scorch: 0, roughnessBoost: 0, sparks: false, smoke: false }
+  const animOut = { hit: 0, pulse: 0, glow: 0 }
   const panels = { L: 0, R: 0 }
   const passivePanels = { L: 0, R: 0 }
+  const gearState = {
+    id: 'idle',
+    slug,
+    unitId,
+    guarding: false,
+    cover: '',
+    panels,
+    passive: passivePanels,
+    passiveMask: 0,
+    shield: 0,
+    draw: 1,
+    deployStage: 0,
+    podSlide: 0,
+    wingEmit: 0,
+    wingWeights,
+    mobilityMode: false,
+    phase: 'ready',
+    clip: 'idle',
+    t: 0,
+    pilotId: -1,
+    weaponSlot: 1,
+    damageTier: 0,
+    damageWear: 0,
+    damageSparks: false,
+    damageSmoke: false,
+    statusBits: 0,
+    partBreakMask: 0,
+    emote: null,
+    emoteElapsed: 0,
+    emoting: 0,
+  }
 
   let deployStage = 0
   let activeClip = 'idle'
@@ -175,11 +208,11 @@ export function createCartridgePlayer(rig, asset, specOverride = null) {
   let clashRecoil = 0
   let lastPartBreakMask = -1
 
-  function pickClip(candidates) {
-    for (let i = 0; i < candidates.length; i++) {
-      const name = candidates[i]
-      if (name && motion[name]) return name
-    }
+  function pickClip(a, b, c, d) {
+    if (a && motion[a]) return a
+    if (b && motion[b]) return b
+    if (c && motion[c]) return c
+    if (d && motion[d]) return d
     return null
   }
 
@@ -339,33 +372,33 @@ export function createCartridgePlayer(rig, asset, specOverride = null) {
     let nextClip = null
     let nextDur = 4.0
     if (menu) {
-      nextClip = pickClip(['idle', 'Float', 'flight'])
+      nextClip = pickClip('idle', 'Float', 'flight')
       nextDur = 5.0
     } else if (isKnockdown) {
-      nextClip = pickClip([reactions.knockdownClips?.launch, 'flip', 'Comet', 'idle'])
+      nextClip = pickClip(reactions.knockdownClips?.launch, 'flip', 'Comet', 'idle')
       nextDur = 1.4
     } else if (isStagger) {
-      nextClip = pickClip([reactions.staggerClip, 'guard', 'Aegis', 'idle'])
+      nextClip = pickClip(reactions.staggerClip, 'guard', 'Aegis', 'idle')
       nextDur = 1.2
     } else if (guarding) {
-      nextClip = pickClip(['guard', 'Aegis', 'idle'])
+      nextClip = pickClip('guard', 'Aegis', 'idle')
       nextDur = 4.0
     } else if (cue) {
-      nextClip = pickClip([cue.clip, 'rifle', 'Crosslight', 'idle'])
+      nextClip = pickClip(cue.clip, 'rifle', 'Crosslight', 'idle')
       nextDur = Number.isFinite(cue.dur) ? cue.dur : 1.2
     } else if (deploy.transitioning) {
-      nextClip = pickClip([
+      nextClip = pickClip(
         goalForm ? caps.modeClips?.enter : caps.modeClips?.exit,
         'Aurora',
         'flight',
-        'idle',
-      ])
+        'idle'
+      )
       nextDur = 2.4
     } else if (run > 0.15 || air > 0.1 || tilt > 0.1) {
-      nextClip = pickClip(['flight', 'Comet', 'idle'])
+      nextClip = pickClip('flight', 'Comet', 'idle')
       nextDur = 5.0
     } else {
-      nextClip = pickClip(['idle', 'Float'])
+      nextClip = pickClip('idle', 'Float')
       nextDur = 4.0
     }
 
@@ -397,7 +430,7 @@ export function createCartridgePlayer(rig, asset, specOverride = null) {
     if (dualDock && !guarding && p?.weapon === 5) dualDock.weld(1)
 
     // Sync D8 per-instance damageWear & status uniforms (zero shader recompile!)
-    const dmg = computeDamageState(p?.hp ?? p?.maxHp ?? 450, p?.maxHp ?? 450, spec?.damageModel)
+    const dmg = computeDamageState(p?.hp ?? p?.maxHp ?? 450, p?.maxHp ?? 450, spec?.damageModel, dmgScratch)
     const wear = Number.isFinite(p?.damageWear) && p.damageWear > 0 ? p.damageWear : dmg.wear
     const cond = resolveInstCondition(statusBits, wear, actHit, spec?.statusProfiles, StatusEffectRegistry, condScratch)
     if (rig?.mat?.userData?.uInstCondition?.value) {
@@ -414,39 +447,32 @@ export function createCartridgePlayer(rig, asset, specOverride = null) {
 
     if (rig?.mesh?.userData) {
       rig.mesh.userData.cue = activeCue
-      rig.mesh.userData.gear = {
-        id: activeClip,
-        slug,
-        unitId,
-        guarding: Boolean(guarding),
-        cover: ['', 'L', 'R', 'both'][guarding] || '',
-        panels,
-        passive: passivePanels,
-        passiveMask,
-        shield: Math.max(panels.L, panels.R),
-        draw: 1,
-        deployStage: formEase,
-        podSlide: deploy.podSlide,
-        wingEmit: deploy.wingEmit,
-        wingWeights,
-        mobilityMode: Boolean(p?.mobilityMode),
-        phase: guarding ? 'guard' : cue ? 'attack' : deploy.transitioning ? (goalForm ? 'draw' : 'stow') : 'ready',
-        clip: activeClip,
-        t: clipClock,
-        pilotId: p?.id,
-        weaponSlot: p?.weapon || 1,
-        damageTier: dmg.tier,
-        damageWear: wear,
-        damageSparks: dmg.sparks,
-        damageSmoke: dmg.smoke,
-        statusBits,
-        partBreakMask: (p?.partBreakMask ?? 0) & 0xff,
-        emote: null,
-        emoteElapsed: 0,
-        emoting: 0,
-      }
+      gearState.id = activeClip
+      gearState.guarding = Boolean(guarding)
+      gearState.cover = ['', 'L', 'R', 'both'][guarding] || ''
+      gearState.passiveMask = passiveMask
+      gearState.shield = Math.max(panels.L, panels.R)
+      gearState.deployStage = formEase
+      gearState.podSlide = deploy.podSlide
+      gearState.wingEmit = deploy.wingEmit
+      gearState.mobilityMode = Boolean(p?.mobilityMode)
+      gearState.phase = guarding ? 'guard' : cue ? 'attack' : deploy.transitioning ? (goalForm ? 'draw' : 'stow') : 'ready'
+      gearState.clip = activeClip
+      gearState.t = clipClock
+      gearState.pilotId = p?.id
+      gearState.weaponSlot = p?.weapon || 1
+      gearState.damageTier = dmg.tier
+      gearState.damageWear = wear
+      gearState.damageSparks = dmg.sparks
+      gearState.damageSmoke = dmg.smoke
+      gearState.statusBits = statusBits
+      gearState.partBreakMask = (p?.partBreakMask ?? 0) & 0xff
+      rig.mesh.userData.gear = gearState
     }
-    return { hit: actHit, pulse: Math.max(actPulse, shieldLevel * 0.26), glow: cue ? 0.8 : formEase * 0.25 }
+    animOut.hit = actHit
+    animOut.pulse = Math.max(actPulse, shieldLevel * 0.26)
+    animOut.glow = cue ? 0.8 : formEase * 0.25
+    return animOut
   }
 
   function event(e, p) {

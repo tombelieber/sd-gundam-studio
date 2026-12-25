@@ -530,6 +530,25 @@ test('synthetic regressions fail closed for each critical invariant category', (
     assert.ok(res.failures.some(f => f.id === 'webgpu-survey-single-map-reference'))
     fs.rmSync(path.join(dir, 'arena/survey-light.mjs'))
 
+    // 6f. v1.36 repeat perf lesson guards fail closed (TempNode, r188 .update.bind, LRU softMb, Cartridge alloc)
+    fs.writeFileSync(path.join(dir, 'arena/bad-r188.mjs'), 'export class Foo extends WebGPU.TempNode {}\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'v136-repeat-perf-lesson-guards' && f.detail.includes('TempNode')))
+    fs.writeFileSync(path.join(dir, 'arena/bad-r188.mjs'), 'export function mk(n) { const prev = n.update.bind(n); return prev }\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'v136-repeat-perf-lesson-guards' && f.detail.includes('Abstract function')))
+    fs.rmSync(path.join(dir, 'arena/bad-r188.mjs'))
+
+    fs.writeFileSync(path.join(dir, 'arena/client-autofit.mjs'), 'export function selectClientProfile() { return { rigSoftGpuMb: isIos ? 215 : 340 } }\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'v136-repeat-perf-lesson-guards' && f.detail.includes('rigSoftGpuMb')))
+    fs.rmSync(path.join(dir, 'arena/client-autofit.mjs'))
+
+    fs.writeFileSync(path.join(dir, 'arena/cartridge-player.mjs'), 'export function createCartridgePlayer() { function animate() { rig.mesh.userData.gear = { id: 1 }; pickClip(["idle"]) } return { animate } }\n')
+    res = runPerfInvariantChecks(dir)
+    assert.ok(res.failures.some(f => f.id === 'v136-repeat-perf-lesson-guards' && f.detail.includes('userData.gear') && f.detail.includes('pickClip')))
+    fs.rmSync(path.join(dir, 'arena/cartridge-player.mjs'))
+
     // 7. Staged public-repo hygiene catches node_modules & private user paths
     const leakPath = '/' + 'Users/dev/secret'
     fs.writeFileSync(path.join(dir, 'arena/leak.mjs'), `export const p = '${leakPath}'\n`)

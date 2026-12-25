@@ -804,6 +804,24 @@ export function formation(scene,assets,options=null){
     if(pool[0])coatLights(pool[0].mat,scene.userData.armamentLights)
     return pool[0]||null
   }
+  function warmUnitAssets(){
+    if(coarseMobile)return 0
+    const primary=firstAsset()
+    let added=0
+    for(let u=0;u<assets.length;u++){
+      const a=assets[u]
+      if(!a||a===primary)continue
+      for(const enemy of [false,true]){
+        if(pool.some(r=>r&&r.asset===a&&r.enemy===enemy))continue
+        const m=pilot(a,enemy,coarseMobile)
+        m.root.visible=false
+        scene.add(m.root)
+        pool.push(m)
+        added++
+      }
+    }
+    return added
+  }
   let flightRigsPrewarmed=false
   function prewarmFlightRigs(targetAllyCount=10,targetEnemyCount=0){
     const primary=firstAsset()
@@ -869,7 +887,7 @@ export function formation(scene,assets,options=null){
     return removed
   }
   return {
-    update,prepare,prewarmFlightRigs,prewarmCrowdMeshes:()=>crowdSkinning.prewarm(assets),
+    update,prepare,warmUnitAssets,prewarmFlightRigs,prewarmCrowdMeshes:()=>crowdSkinning.prewarm(assets),
     inspectCrowd:()=>crowdSkinning.inspect(),
     reset,anchor,evictAsset,
     rigs:pool,

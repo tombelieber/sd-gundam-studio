@@ -328,18 +328,25 @@ export function createCrowdSkinningManager(scene) {
     const prevGroupVis = crowdGroup.visible
     const saved = []
     // All 4 units and both lod[1]/lod[2] share byte-identical WGSL (maxBones >= 192,
-    // singleBoneRigid = false), so warming ally + enemy lod[1] pins 100% of Main + Shadow PSOs.
+    // singleBoneRigid = false), so warming ally + enemy lod[1]/lod[2] pins 100% of Main + Shadow PSOs.
     crowdGroup.visible = true
     for (const enemy of [false, true]) {
       const cohort = ensureCohort(firstIdx, asset, enemy)
       if (!cohort) continue
-      const bucket = cohort.lods.get(1)
-      if (!bucket) continue
-      saved.push([bucket.mesh, bucket.mesh.count, bucket.mesh.visible, bucket.mesh.castShadow, bucket.mesh.layers.mask])
-      bucket.mesh.count = 1
-      bucket.mesh.visible = true
-      bucket.mesh.castShadow = true
-      bucket.mesh.layers.enable(1)
+      for (const lodIdx of [1, 2]) {
+        const bucket = cohort.lods.get(lodIdx)
+        if (!bucket) continue
+        saved.push([bucket.mesh, bucket.mesh.count, bucket.mesh.visible, bucket.mesh.castShadow, bucket.mesh.layers.mask])
+        bucket.mesh.count = 1
+        bucket.mesh.visible = true
+        if (lodIdx === 1) {
+          bucket.mesh.castShadow = true
+          bucket.mesh.layers.enable(1)
+        } else {
+          bucket.mesh.castShadow = false
+          bucket.mesh.layers.disable(1)
+        }
+      }
     }
     return () => {
       for (let i = saved.length - 1; i >= 0; i--) {

@@ -89,7 +89,7 @@ export function lensTSL(renderer, options = null) {
   // Exact 1:1 parity with arena/lens.mjs: 5 full-screen passes (1 bright extract
   // + 2 near separable blur + 2 far separable blur) using 4 dedicated fixed-texture
   // blur materials/quads so WebGPU BindGroups stay 100% static (zero per-frame churn).
-  class DualBandBloomNode extends WebGPU.TempNode {
+  class DualBandBloomNode extends WebGPU.Node {
     static get type() { return 'DualBandBloomNode' }
     constructor(inputNode) {
       super('vec4')
@@ -259,7 +259,7 @@ export function lensTSL(renderer, options = null) {
   // glare at half resolution (1/4 pixel invocations vs full-res) on q===2, with a
   // single pre-allocated RenderTarget, zero per-frame BindGroup churn, and
   // zero-reallocation viewport DRS scaling. Completely skipped (0 passes) on q<=1.
-  class HalfResShadeNode extends WebGPU.TempNode {
+  class HalfResShadeNode extends WebGPU.Node {
     static get type() { return 'HalfResShadeNode' }
     constructor(depthNode) {
       super('vec4')

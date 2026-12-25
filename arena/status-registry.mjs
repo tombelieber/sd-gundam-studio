@@ -239,7 +239,18 @@ export function computeStatusBits(pilot, now = 0) {
   return bits >>> 0
 }
 
-export function computeDamageState(hp, maxHp, damageModel = DEFAULT_DAMAGE_MODEL) {
+const sortedTiersCache = new WeakMap()
+
+function getSortedTiers(tiers) {
+  let cached = sortedTiersCache.get(tiers)
+  if (!cached) {
+    cached = Object.freeze([...tiers].sort((a, b) => (b.hpBelow ?? 1) - (a.hpBelow ?? 1)))
+    sortedTiersCache.set(tiers, cached)
+  }
+  return cached
+}
+
+export function computeDamageState(hp, maxHp, damageModel = DEFAULT_DAMAGE_MODEL, out = null) {
   const cap = Math.max(1, Number.isFinite(maxHp) ? maxHp : 450)
   const cur = Number.isFinite(hp) ? Math.max(0, Math.min(cap, hp)) : cap
   const ratio = cur / cap
@@ -252,7 +263,7 @@ export function computeDamageState(hp, maxHp, damageModel = DEFAULT_DAMAGE_MODEL
   let roughnessBoost = 0
   let sparks = false
   let smoke = false
-  const sorted = [...tiers].sort((a, b) => (b.hpBelow ?? 1) - (a.hpBelow ?? 1))
+  const sorted = getSortedTiers(tiers)
   for (let i = 0; i < sorted.length; i++) {
     const entry = sorted[i]
     if (ratio < (entry.hpBelow ?? 0)) {
@@ -262,6 +273,16 @@ export function computeDamageState(hp, maxHp, damageModel = DEFAULT_DAMAGE_MODEL
       sparks = Boolean(entry.sparks)
       smoke = Boolean(entry.smoke)
     }
+  }
+  if (out) {
+    out.tier = tier
+    out.ratio = ratio
+    out.wear = wear
+    out.scorch = scorch
+    out.roughnessBoost = roughnessBoost
+    out.sparks = sparks
+    out.smoke = smoke
+    return out
   }
   return { tier, ratio, wear, scorch, roughnessBoost, sparks, smoke }
 }

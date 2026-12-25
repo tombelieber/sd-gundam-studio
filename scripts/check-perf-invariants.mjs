@@ -2019,6 +2019,128 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
     )
   }
 
+  // v1.36 Repeat Perf Lesson Guards (single fast pass, zero fixture churn):
+  //   A. r188 TSL Node.prototype.update & deprecated WebGPU.TempNode
+  //   B. Multi-unit GPU LRU headroom + pre-loop onActiveUnits + Desktop Hangar 4-suit warmup
+  //   C. Worker DO world sim prewarm (zero lazy mid-match 53ms stalls)
+  //   D. Zero-alloc Cartridge pose & cached damage tier sorting
+  {
+    const errs = []
+    const arenaFiles = listArenaSourceFiles(absRoot)
+    // Sub-guard A: r188 Node.prototype.update & TempNode
+    for (const rel of arenaFiles) {
+      const full = path.join(absRoot, rel)
+      if (!fs.existsSync(full)) continue
+      const raw = fs.readFileSync(full, 'utf8')
+      const hasBind = raw.includes('.update.bind(')
+      const hasTemp = raw.includes('TempNode')
+      if (!hasBind && !hasTemp) continue
+      const stripped = stripJsComments(raw)
+      if (hasTemp && /\bWebGPU\.TempNode\b/.test(stripped)) {
+        errs.push(`${rel} extends deprecated WebGPU.TempNode (extend WebGPU.Node on three@0.188+)`)
+      }
+      if (hasBind) {
+        const lines = stripped.split('\n')
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i]
+          if (line.includes('.update.bind(') && !line.includes('skeleton.update.bind') && !line.includes('WebGPU.Node.prototype.update')) {
+            errs.push(`${rel}:${i + 1} binds .update without guarding against WebGPU.Node.prototype.update (r188 Abstract function warn storm)`)
+          }
+        }
+      }
+    }
+    // Sub-guard B: Multi-unit GPU LRU & Desktop Hangar 4-suit warmup
+    const afRaw = readRel(absRoot, 'arena/client-autofit.mjs')
+    if (afRaw != null && afRaw.includes('function selectClientProfile')) {
+      const afStripped = stripJsComments(afRaw)
+      const profBody = extractFunctionBody(afStripped, 'selectClientProfile') || ''
+      const softRe = /rigSoftGpuMb\s*:\s*([^,\n]+)/g
+      let m
+      while ((m = softRe.exec(profBody)) !== null) {
+        const expr = m[1].trim()
+        const nums = [...expr.matchAll(/\b(\d+)\b/g)].map(x => Number(x[1]))
+        for (const n of nums) {
+          if (n < 300) {
+            errs.push(`arena/client-autofit.mjs rigSoftGpuMb literal ${n} < 300 MB (below ~276 MB q=1 city baseline -> LRU thrash)`)
+          }
+        }
+        const ctxBefore = profBody.slice(Math.max(0, m.index - 320), m.index)
+        if (/:\s*(\d+)$/.test(expr)) {
+          const deskVal = Number(expr.match(/:\s*(\d+)$/)[1])
+          if (deskVal < 550) {
+            errs.push(`arena/client-autofit.mjs desktop rigSoftGpuMb ${deskVal} < 550 MB (below ~458 MB q=2 city+rigs baseline -> LRU thrash)`)
+          }
+        } else if (/^\d+$/.test(expr) && /android-webgpu-120/.test(ctxBefore) && Number(expr) < 450) {
+          errs.push(`arena/client-autofit.mjs android rigSoftGpuMb ${expr} < 450 MB`)
+        }
+      }
+    }
+    const formRaw = readRel(absRoot, 'arena/formation.mjs')
+    if (formRaw != null && formRaw.includes('ensureUnit')) {
+      const formStripped = stripJsComments(formRaw)
+      const updBody = extractFunctionBody(formStripped, 'update')
+      if (updBody) {
+        const actIdx = updBody.indexOf('onActiveUnits')
+        const ensIdx = updBody.indexOf('options?.ensureUnit')
+        if (ensIdx >= 0 && (actIdx < 0 || actIdx > ensIdx)) {
+          errs.push('arena/formation.mjs must call onActiveUnits BEFORE options?.ensureUnit in update() to protect loading rival units from LRU eviction')
+        }
+      }
+      if (!/\bfunction\s+warmUnitAssets\s*\(/.test(formStripped)) {
+        errs.push('arena/formation.mjs missing function warmUnitAssets() for Desktop Hangar 4-suit prewarm')
+      }
+    }
+    const airRaw = readRel(absRoot, 'arena/airspace.mjs')
+    if (airRaw != null && airRaw.includes('async function prepareFlightAsync') && airRaw.includes('unitLoader')) {
+      const airStripped = stripJsComments(airRaw)
+      const pfBody = extractFunctionBody(airStripped, 'prepareFlightAsync') || ''
+      const ensIdx = pfBody.indexOf('unitLoader.ensureUnit')
+      const warmIdx = pfBody.indexOf('fleet.warmUnitAssets')
+      const combatIdx = pfBody.indexOf('warmWebGpuCombatPassAsync()')
+      if (ensIdx < 0 || warmIdx < 0 || (combatIdx >= 0 && (ensIdx > combatIdx || warmIdx > combatIdx))) {
+        errs.push('arena/airspace.mjs prepareFlightAsync() must call unitLoader.ensureUnit + fleet.warmUnitAssets before warmWebGpuCombatPassAsync()')
+      }
+    }
+    // Sub-guard C: Worker DO world sim prewarm
+    const workerRaw = readRel(absRoot, 'arena/worker.mjs')
+    if (workerRaw != null && workerRaw.includes('class MatchRoom')) {
+      const workerStripped = stripJsComments(workerRaw)
+      const pwBody = extractFunctionBody(workerStripped, 'prewarmWorkerWorldSim')
+      if (!pwBody) {
+        errs.push('arena/worker.mjs missing prewarmWorkerWorldSim() to eliminate lazy mid-match DO stalls')
+      } else {
+        for (const fn of ['ensureSimWasmSync', 'prewarmShoreStems', 'prewarmRoadCraters', 'prewarmStaticProps', 'prewarmDynamicDestructibles']) {
+          if (!pwBody.includes(fn)) errs.push(`arena/worker.mjs prewarmWorkerWorldSim() missing ${fn}()`)
+        }
+      }
+    }
+    // Sub-guard D: Zero-alloc Cartridge pose & cached damage tier sorting
+    const srRaw = readRel(absRoot, 'arena/status-registry.mjs')
+    if (srRaw != null && srRaw.includes('function computeDamageState')) {
+      const srStripped = stripJsComments(srRaw)
+      const cdsBody = extractFunctionBody(srStripped, 'computeDamageState') || ''
+      if (!srStripped.includes('sortedTiersCache') || /\[\s*\.\.\.tiers\s*\]\.sort/.test(cdsBody)) {
+        errs.push('arena/status-registry.mjs computeDamageState() must use WeakMap sortedTiersCache (zero per-frame array clone/sort)')
+      }
+    }
+    const cpRaw = readRel(absRoot, 'arena/cartridge-player.mjs')
+    if (cpRaw != null && cpRaw.includes('function createCartridgePlayer')) {
+      const cpStripped = stripJsComments(cpRaw)
+      const animBody = extractFunctionBody(cpStripped, 'animate') || ''
+      if (/userData\.gear\s*=\s*\{/.test(animBody)) {
+        errs.push('arena/cartridge-player.mjs animate() allocates a fresh userData.gear object literal every frame')
+      }
+      if (/pickClip\s*\(\s*\[/.test(animBody)) {
+        errs.push('arena/cartridge-player.mjs animate() allocates a fresh array inside pickClip([...]) every frame')
+      }
+    }
+    record(
+      'v136-repeat-perf-lesson-guards',
+      errs.length === 0,
+      errs.length ? errs.join('; ') : 'r188 Node/TempNode clean, LRU headroom + Hangar 4-suit prewarm intact, DO sim prewarmed, Cartridge pose zero-alloc',
+    )
+  }
+
   return {
     ok: failures.length === 0,
     checks,

@@ -1396,12 +1396,25 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     upgradeSceneGeometries()
     prepareFlightAsync().catch(()=>{})
   }
+  let desktopUnitsWarmed=coarseMobile||lowGpu
   async function prepareFlightAsync(){
     if(linked||isLost())return
     if(linking)return linking
     linking=(async()=>{
       const target=renderer.getRenderTarget()
       try{
+        if(!desktopUnitsWarmed){
+          for(let u=0;u<rigUrls.length;u++){
+            if(isLost()||linked)return
+            if(!models[u]){
+              await unitLoader.ensureUnit(u)
+              await macroYield()
+            }
+          }
+          fleet.warmUnitAssets?.()
+          upgradeSceneGeometries()
+          desktopUnitsWarmed=true
+        }
         if(isWebGPU){
           // Serialize async WGSL/Metal pipeline compilation passes so concurrent
           // compileAsync loops never clobber renderer._currentRenderContext or _renderLists.
