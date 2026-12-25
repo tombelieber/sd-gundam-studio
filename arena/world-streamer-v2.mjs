@@ -29,12 +29,15 @@ export function createWorldStreamerV2({
   onTileLoaded = null,
   onTileEvicted = null,
   parseLandmark = null,
+  streamTiles = true,
   budgetBytes = TIER_BUDGET_BYTES.desktop
 } = {}) {
   let manifest = null
   let maxBytes = budgetBytes
   let residentBytes = 0
   let tickSeq = 0
+  let lastNight = NaN
+  let lastNightCount = -1
   const resident = new Map() // key -> { key, bytes, lastUsed, kind, data, dispose }
   const inflight = new Set()
 
@@ -97,8 +100,8 @@ export function createWorldStreamerV2({
             entry.object3d.removeFromParent?.()
             entry.object3d.traverse?.(node => {
               node.geometry?.dispose?.()
-              if (Array.isArray(node.material)) node.material.forEach(m => m?.dispose?.())
-              else node.material?.dispose?.()
+              if (Array.isArray(node.material)) node.material.forEach(m => { if (!m?.userData?._sharedPool) m?.dispose?.() })
+              else if (!node.material?.userData?._sharedPool) node.material?.dispose?.()
             })
             entry.object3d = null
           }
@@ -129,17 +132,19 @@ export function createWorldStreamerV2({
     let activeTiles = 0
     let activeLandmarks = 0
 
-    for (let i = 0; i < manifest.tiles.length; i++) {
-      const tile = manifest.tiles[i]
-      const dist = Math.hypot(tile.cx - camX, tile.cz - camZ)
-      const lod = desiredLod(dist, false)
-      const key = `tile:${tile.id}`
-      const hit = resident.get(key)
-      if (hit) {
-        hit.lastUsed = tickSeq
-        activeTiles++
-      } else if (lod <= 1 && tile.collisionUri) {
-        fetchAsset(key, tile.collisionUri, 'tile', tile.estBytes || 0)
+    if (streamTiles && Array.isArray(manifest.tiles)) {
+      for (let i = 0; i < manifest.tiles.length; i++) {
+        const tile = manifest.tiles[i]
+        const dist = Math.hypot(tile.cx - camX, tile.cz - camZ)
+        const lod = desiredLod(dist, false)
+        const key = `tile:${tile.id}`
+        const hit = resident.get(key)
+        if (hit) {
+          hit.lastUsed = tickSeq
+          activeTiles++
+        } else if (lod <= 1 && tile.collisionUri) {
+          fetchAsset(key, tile.collisionUri, 'tile', tile.estBytes || 0)
+        }
       }
     }
 
@@ -187,7 +192,10 @@ export function createWorldStreamerV2({
     desiredLod,
     setBudgetBytes,
     getStats: () => ({ residentCount: resident.size, inflightCount: inflight.size, residentBytes, maxBytes }),
-    setNightFactor: night => {
+    setNightFactor: (night, force = false) => {
+      if (!force && Math.abs(night - lastNight) < 0.01 && resident.size === lastNightCount) return
+      lastNight = night
+      lastNightCount = resident.size
       const k = Math.max(0.15, Math.min(2.2, 0.25 + night * 1.95))
       for (const entry of resident.values()) {
         if (entry.kind !== 'landmark' || !entry.object3d) continue
@@ -203,6 +211,7 @@ export function createWorldStreamerV2({
         })
       }
     },
+    invalidateNight: () => { lastNightCount = -1 },
     dispose
   }
 }
@@ -217,6 +226,11 @@ export function attachLandmarkObject(parent, gltfScene, meta) {
   if (meta) {
     gltfScene.position.set(meta.x || 0, meta.y || 0, meta.z || 0)
     gltfScene.rotation.y = meta.yaw || 0
+  }
+  if (typeof gltfScene.updateMatrix === 'function') {
+    gltfScene.matrixAutoUpdate = false
+    gltfScene.updateMatrix()
+    gltfScene.updateMatrixWorld?.(true)
   }
   gltfScene.traverse?.(node => {
     if (!node.material) return
@@ -236,7 +250,7 @@ export function attachLandmarkObject(parent, gltfScene, meta) {
  * Decodes JSON + BIN chunks directly into THREE.Group/Mesh with PBR materials
  * and records authored emissives for day/night modulation.
  */
-export function parseBinaryGlTF(arrayBuffer, THREE) {
+export function parseBinaryGlTF(arrayBuffer, THREE, sharedMats = null) {
   if (!arrayBuffer || arrayBuffer.byteLength < 20 || !THREE) return null
   const dv = new DataView(arrayBuffer)
   if (dv.getUint32(0, true) !== 0x46546c67) return null // 'glTF'
@@ -261,21 +275,30 @@ export function parseBinaryGlTF(arrayBuffer, THREE) {
 
   const accessors = json.accessors || []
   const views = json.bufferViews || []
+  const getSharedMat = (bc, metalness, roughness, em, doubleSided) => {
+    const key = `${bc[0].toFixed(3)},${bc[1].toFixed(3)},${bc[2].toFixed(3)}|${metalness.toFixed(2)}|${roughness.toFixed(2)}|${em[0].toFixed(3)},${em[1].toFixed(3)},${em[2].toFixed(3)}|${doubleSided ? 1 : 0}`
+    if (sharedMats?.has(key)) return sharedMats.get(key)
+    const hasEm = em[0] > 0 || em[1] > 0 || em[2] > 0
+    const mat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(bc[0], bc[1], bc[2]),
+      metalness,
+      roughness,
+      emissive: new THREE.Color(em[0], em[1], em[2]),
+      emissiveIntensity: hasEm ? 1.0 : 0.0,
+      side: doubleSided ? THREE.DoubleSide : THREE.FrontSide
+    })
+    mat.userData._baseEmissive = hasEm ? 1.0 : 0.0
+    if (sharedMats) mat.userData._sharedPool = true
+    sharedMats?.set(key, mat)
+    return mat
+  }
   const mats = (json.materials || []).map(m => {
     const pbr = m.pbrMetallicRoughness || {}
     const bc = pbr.baseColorFactor || [0.8, 0.8, 0.8, 1]
     const em = m.emissiveFactor || [0, 0, 0]
-    const hasEm = em[0] > 0 || em[1] > 0 || em[2] > 0
-    const mat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(bc[0], bc[1], bc[2]),
-      metalness: typeof pbr.metallicFactor === 'number' ? pbr.metallicFactor : 0.2,
-      roughness: typeof pbr.roughnessFactor === 'number' ? pbr.roughnessFactor : 0.6,
-      emissive: new THREE.Color(em[0], em[1], em[2]),
-      emissiveIntensity: hasEm ? 1.0 : 0.0,
-      side: m.doubleSided ? THREE.DoubleSide : THREE.FrontSide
-    })
-    mat.userData._baseEmissive = hasEm ? 1.0 : 0.0
-    return mat
+    const metalness = typeof pbr.metallicFactor === 'number' ? pbr.metallicFactor : 0.2
+    const roughness = typeof pbr.roughnessFactor === 'number' ? pbr.roughnessFactor : 0.6
+    return getSharedMat(bc, metalness, roughness, em, Boolean(m.doubleSided))
   })
 
   function readAccessor(idx) {
@@ -325,8 +348,13 @@ export function parseBinaryGlTF(arrayBuffer, THREE) {
       const idx = typeof prim.indices === 'number' ? readAccessor(prim.indices) : null
       if (idx) geo.setIndex(new THREE.BufferAttribute(idx.array, 1))
       const mat = typeof prim.material === 'number' && mats[prim.material] ? mats[prim.material] : defaultMat
-      holder.add(new THREE.Mesh(geo, mat))
+      const meshObj = new THREE.Mesh(geo, mat)
+      meshObj.matrixAutoUpdate = false
+      meshObj.updateMatrix()
+      holder.add(meshObj)
     }
+    holder.matrixAutoUpdate = false
+    holder.updateMatrix()
     group.add(holder)
   }
   return group
@@ -342,13 +370,19 @@ export function createLiveWorldV2(scene, baseUrl, THREE, { budgetBytes = TIER_BU
   scene.add(root)
 
   const landmarkMetaByKey = new Map()
+  const matPool = new Map()
+  const pendingMounts = []
+  let lastCheckX = Infinity
+  let lastCheckZ = Infinity
   const streamer = createWorldStreamerV2({
     baseUrl,
     budgetBytes,
+    streamTiles: false,
     parseLandmark: async (buf, key) => {
-      const obj = parseBinaryGlTF(buf, THREE)
+      const obj = parseBinaryGlTF(buf, THREE, matPool)
       const meta = landmarkMetaByKey.get(key)
-      return obj ? attachLandmarkObject(root, obj, meta) : null
+      if (obj) pendingMounts.push({ obj, meta })
+      return obj || null
     }
   })
 
@@ -391,7 +425,18 @@ export function createLiveWorldV2(scene, baseUrl, THREE, { budgetBytes = TIER_BU
       return
     }
     root.visible = true
-    streamer.update(camX, camZ)
+    // Movement hysteresis prevents camera-orbit boundary thrashing and mid-pan uploads.
+    if (Math.hypot(camX - lastCheckX, camZ - lastCheckZ) >= 36) {
+      lastCheckX = camX
+      lastCheckZ = camZ
+      streamer.update(camX, camZ)
+    }
+    // Pace landmark scene-graph mounts to at most 1 per frame.
+    if (pendingMounts.length > 0) {
+      const next = pendingMounts.shift()
+      attachLandmarkObject(root, next.obj, next.meta)
+      streamer.invalidateNight()
+    }
     streamer.setNightFactor(nightFactor)
     traffic.step(dt, camX, camZ, trainsOut, clockSec)
     carMat.emissiveIntensity = 0.15 + nightFactor * 0.85
@@ -419,7 +464,10 @@ export function createLiveWorldV2(scene, baseUrl, THREE, { budgetBytes = TIER_BU
   }
 
   function dispose() {
+    pendingMounts.length = 0
     streamer.dispose()
+    for (const m of matPool.values()) m?.dispose?.()
+    matPool.clear()
     carGeo.dispose()
     carMat.dispose()
     root.removeFromParent()

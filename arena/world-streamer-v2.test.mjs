@@ -49,3 +49,36 @@ test('attachLandmarkObject sets exact world placement and modulates night emissi
   assert.equal(obj.position.z, -691.64)
   assert.equal(mat.userData._baseEmissive, 2.0)
 })
+
+test('streamTiles: false skips collision tile fetches and setNightFactor dirty-checks traversals', async () => {
+  const fetched = []
+  const fakeFetch = async url => {
+    fetched.push(url)
+    const buf = new ArrayBuffer(20)
+    new DataView(buf).setUint32(0, 0x46546c67, true)
+    return { ok: true, arrayBuffer: async () => buf }
+  }
+  let traverseCount = 0
+  const streamer = createWorldStreamerV2({
+    streamTiles: false,
+    fetchImpl: fakeFetch,
+    parseLandmark: async () => ({
+      traverse: fn => { traverseCount++; fn({ material: { emissiveIntensity: 1, userData: { _baseEmissive: 1 } } }) }
+    })
+  })
+  streamer.setManifest({
+    tiles: [{ id: '0_0', cx: 0, cz: 0, collisionUri: 'collision/0_0.bin', estBytes: 100 }],
+    landmarks: [{ slug: 'hero-lm', x: 0, z: 0, radius: 10, meshUri: 'landmarks/hero-lm.bin' }]
+  })
+  streamer.update(0, 0)
+  await new Promise(r => setTimeout(r, 15))
+  assert.deepEqual(fetched, ['/world-v2/landmarks/hero-lm.bin'])
+  streamer.setNightFactor(0.2)
+  const first = traverseCount
+  assert.equal(first, 1)
+  streamer.setNightFactor(0.205)
+  assert.equal(traverseCount, first, 'dirty check must skip redundant traversal')
+  streamer.setNightFactor(0.9)
+  assert.equal(traverseCount, first + 1, 'material night change must update emissives')
+  streamer.dispose()
+})
