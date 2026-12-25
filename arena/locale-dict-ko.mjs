@@ -514,6 +514,7 @@ export const KO_DICT = {
   'Nearby worlds are full. Try again or create a friend room.': '근처 월드가 만석입니다. 다시 시도하거나 친구 방을 만드세요.',
   'The server took too long to respond.': '서버 응답 시간이 초과되었습니다.',
   'Reload this page for the latest version.': '최신 버전을 위해 페이지를 새로고침하세요.',
+  'Reload latest version': '최신 버전 다시 불러오기',
   'No connection to the arena. You can still practise or fly offline.': '서버에 연결할 수 없습니다. 오프라인 연습이나 솔로 비행이 가능합니다.',
   'Sign in or sign up once to host a real-pilot friend room (no AI). You stay signed in automatically.': '한 번만 로그인하면 비공개 친구 방(AI 없음)을 만들 수 있습니다.',
   'Sign in or sign up once to host a 5v5 friend room. You stay signed in automatically.': '한 번만 로그인하면 5v5 친구 방을 만들 수 있습니다.',

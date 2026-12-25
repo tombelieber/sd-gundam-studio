@@ -39,6 +39,7 @@ import {hangar,turntable} from './hangar.mjs'
 import {el,t,lang,toast} from './panel.mjs'
 import {cadence} from './cadence.mjs'
 import {createFrameProfiler,MODE_NAMES} from './frame-profiler.mjs'
+import {createSessionPerfTracker,resolveBackendTag} from './session-summary-metrics.mjs'
 import {createPerfBudget} from './perf-budget.mjs'
 let setCombat2FrameFn=null
 async function loadMainThreadAirspace(){
@@ -332,7 +333,12 @@ function sanitizeReason(reason){
 function emitSessionSummary(cur,reason,flushNow=false,disconnectReason=null){
   if(!cur||!cur.entered||cur.summarySent||cur.mode==='replay')return
   cur.summarySent=true
+  cur.perfTracker?.tick(cur.activeSec)
   const rep=profiler.report()
+  const perf=cur.perfTracker
+    ?cur.perfTracker.snapshot(rep)
+    :{had_freeze:(rep.freezes120??0)>0,freeze_count:Math.min(10000,Math.max(0,Math.round(rep.freezes120??0))),entry_freeze:false,smooth:(rep.freezes120??0)===0&&(rep.total?.p95??0)<=25}
+  const backend=resolveBackendTag(game,autoFitProfile)
   const props={
     mode:sessionModeName(cur),
     multiplayer:cur.mode==='online',
@@ -343,7 +349,11 @@ function emitSessionSummary(cur,reason,flushNow=false,disconnectReason=null){
     shots_fired:Math.max(0,Math.min(10000,cur.shotsFired||0)),
     hits:Math.max(0,Math.min(10000,cur.hits||0)),
     kills:Math.max(0,Math.min(1000,cur.kills||0)),
-    had_freeze:(rep.freezes120??0)>0,
+    had_freeze:perf.had_freeze,
+    freeze_count:perf.freeze_count,
+    entry_freeze:perf.entry_freeze,
+    smooth:perf.smooth,
+    ...(backend&&{backend}),
     leave_reason:sanitizeReason(reason)
   }
   if(disconnectReason)props.disconnect_reason=sanitizeReason(disconnectReason)
@@ -1188,6 +1198,7 @@ function resume(){
   ui.clear()
   session.paused=false
   profiler.resetGap()
+  game?.resetGap?.()
   freezeWatchdog.notifyResume()
   if(!history.state?.playing)history.pushState({playing:true},'')
   const p=pilot()
@@ -1268,6 +1279,8 @@ function enter(){
   el('shade').className='in-game'
   el('hangar').hidden=true
   profiler.startSession(modeCodeOf(session),game?.q??2)
+  session.perfTracker=createSessionPerfTracker(profiler)
+  game?.resetGap?.()
   freezeWatchdog.enterCombat()
   resume()
   if(session.link&&session.guest&&(session.room==='flight'||session.room==='pvp')){
@@ -2090,18 +2103,26 @@ function battle(dt,rawFrameMs=dt*1000){
   if(displayScores)standings.show(state,me,false,roomMeta())
   if(state.winner!==null)return result(state,me)
   if(cur.entered&&!cur.paused){
+    cur.perfTracker?.tick(cur.activeSec)
     const count=activePilotCount(state)
     if(count>(cur.peakPlayers||1))cur.peakPlayers=count
     if(!cur.milestoneSent&&!cur.crashed&&cur.activeSec>=60&&cur.actions>=3){
       cur.milestoneSent=true
       const rep=profiler.report()
-      const smooth=(rep.freezes120??0)===0&&(rep.total?.p95??0)<=25
+      const perf=cur.perfTracker
+        ?cur.perfTracker.snapshot(rep)
+        :{smooth:(rep.freezes120??0)===0&&(rep.total?.p95??0)<=25,had_freeze:(rep.freezes120??0)>0,freeze_count:Math.min(10000,Math.max(0,Math.round(rep.freezes120??0))),entry_freeze:false}
+      const backend=resolveBackendTag(game,autoFitProfile)
       analytics.track('play_milestone',{
         milestone:'engaged_60s',
         mode:sessionModeName(cur),
         multiplayer:cur.mode==='online',
         room_players:Math.max(1,Math.min(100,cur.peakPlayers||1)),
-        smooth
+        smooth:perf.smooth,
+        had_freeze:perf.had_freeze,
+        freeze_count:perf.freeze_count,
+        entry_freeze:perf.entry_freeze,
+        ...(backend&&{backend})
       })
     }
   }
@@ -2318,7 +2339,8 @@ view.addEventListener('webglcontextlost',e=>{
     markLowGpuSession()
     if(trackNow){
       profiler.noteContextLost()
-      analytics.track('boot_error',{reason:'context_lost',boot_stage:stage})
+      const backend=resolveBackendTag(game,autoFitProfile)
+      analytics.track('boot_error',{reason:'context_lost',boot_stage:stage,...(backend&&{backend})})
       analytics.flush()
       if(session){
         session.crashed=true
@@ -2752,7 +2774,8 @@ init().catch(error=>{
   const detail=extractBootDetail(error)
   const gate=bootGate.onInitError(reason,{hidden:document.hidden})
   if(gate.track){
-    analytics.track('boot_error',{reason,boot_stage:bootStage,...(detail&&{error_detail:detail})})
+    const backend=resolveBackendTag(game,autoFitProfile)
+    analytics.track('boot_error',{reason,boot_stage:bootStage,...(detail&&{error_detail:detail}),...(backend&&{backend})})
     analytics.flush()
   }
   if(reason==='network_offline'&&!offlineReloadBound){

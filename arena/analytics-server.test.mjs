@@ -508,17 +508,33 @@ test('validateAnalyticsBatch accepts room_reconnected and session_summary discon
         ts: now,
         properties: {
           mode: 'pvp', multiplayer: true, play_sec: 120, room_peak_players: 8, actions: 40,
-          had_freeze: false, leave_reason: 'disconnect', disconnect_reason: 'Connection_timed_out', reconnect_count: 2
+          had_freeze: false, freeze_count: 0, entry_freeze: true, smooth: true, backend: 'webgpu',
+          leave_reason: 'disconnect', disconnect_reason: 'Connection_timed_out', reconnect_count: 2
+        }
+      },
+      {
+        id: eventId,
+        event: 'play_milestone',
+        ts: now,
+        properties: {
+          milestone: 'engaged_60s', mode: 'pvp', multiplayer: true, room_players: 4,
+          smooth: true, had_freeze: false, freeze_count: 0, entry_freeze: true, backend: 'webgpu'
         }
       }
     ]
   }, now)
   assert.ok(ok)
-  assert.equal(ok.events.length, 2)
+  assert.equal(ok.events.length, 3)
   assert.equal(ok.events[0].event, 'room_reconnected')
   assert.equal(ok.events[0].properties.attempt, 1)
   assert.equal(ok.events[1].properties.disconnect_reason, 'Connection_timed_out')
   assert.equal(ok.events[1].properties.reconnect_count, 2)
+  assert.equal(ok.events[1].properties.backend, 'webgpu')
+  assert.equal(ok.events[1].properties.smooth, true)
+  assert.equal(ok.events[1].properties.freeze_count, 0)
+  assert.equal(ok.events[1].properties.entry_freeze, true)
+  assert.equal(ok.events[2].properties.backend, 'webgpu')
+  assert.equal(ok.events[2].properties.entry_freeze, true)
 })
 
 test('app_version is collected from meta[name=game-revision] and forwarded on boot_error, and recordPlayStats retries transient DO errors', async () => {

@@ -511,6 +511,7 @@ export const TH_DICT = {
   'Nearby worlds are full. Try again or create a friend room.': 'โลกใกล้เคียงเต็มแล้ว ลองใหม่หรือสร้างห้องเพื่อน',
   'The server took too long to respond.': 'เซิร์ฟเวอร์ตอบสนองช้าเกินไป',
   'Reload this page for the latest version.': 'รีโหลดหน้านี้เพื่อรับเวอร์ชันล่าสุด',
+  'Reload latest version': 'โหลดเวอร์ชันล่าสุดใหม่',
   'No connection to the arena. You can still practise or fly offline.': 'เชื่อมต่อไม่ได้ แต่ยังสามารถฝึกซ้อมหรือบินออฟไลน์ได้',
   'Sign in or sign up once to host a real-pilot friend room (no AI). You stay signed in automatically.': 'เข้าสู่ระบบครั้งเดียวเพื่อสร้างห้องเพื่อน (ไม่มี AI)',
   'Sign in or sign up once to host a 5v5 friend room. You stay signed in automatically.': 'เข้าสู่ระบบครั้งเดียวเพื่อสร้างห้องเพื่อน 5v5',

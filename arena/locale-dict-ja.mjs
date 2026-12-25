@@ -367,6 +367,7 @@ export const JA_DICT = {
   'Nearby worlds are full. Try again or create a friend room.': '近隣ワールドが満員です。再試行するかフレンド部屋を作成してください。',
   'The server took too long to respond.': 'サーバーの応答がタイムアウトしました。',
   'Reload this page for the latest version.': '最新版を読み込むためページを再読み込みしてください。',
+  'Reload latest version': '最新版を再読み込み',
   'Connection unstable (packet burst). Try again.': '通信が不安定でした。もう一度お試しください。',
   'Your network fell behind the server. Try again.': '通信速度が低下しました。接続を確認して再試行してください。',
   'Server is undergoing brief maintenance. Try again shortly.': 'サーバーは一時メンテナンス中です。少ししてからお試しください。',

@@ -519,11 +519,50 @@ export function panel(options,actions,paths,analytics){
       reasons['Sign in again']=['Sign in again to return to free flight.','請重新登入再加入自由飛行。']
     }
     const expiredFollow=why==='World invite expired'&&isFollow(room)
+    const outdated=why==='Incompatible arena version'||why==='Invalid pilot or outdated client'
+    async function reloadLatest(){
+      try{
+        const sw=globalThis.navigator?.serviceWorker
+        const reg=await sw?.getRegistration?.('/')
+        await reg?.update?.().catch(()=>{})
+        if(reg?.waiting&&sw?.addEventListener){
+          await new Promise(resolve=>{
+            let done=false
+            const finish=()=>{
+              if(done)return
+              done=true
+              clearTimeout(timer)
+              sw.removeEventListener?.('controllerchange',finish)
+              resolve()
+            }
+            const timer=setTimeout(finish,2500)
+            sw.addEventListener('controllerchange',finish,{once:true})
+            try{reg.waiting.postMessage('activate')}catch{finish()}
+          })
+        }
+      }catch{}
+      globalThis.location?.reload?.()
+    }
+    const primaryLabel=outdated
+      ?t('Reload latest version','重新載入最新版本')
+      :expiredFollow
+        ?t('Join open world','加入公開世界')
+        :t('Try again','再試一次')
     show('lost',t('Disconnected','連線中斷'),'<p>'+t(...(reasons[why]||[
       'No connection to the arena. You can still practise or fly offline.','未能連線到對戰伺服器。你仍然可以離線練習或自由飛行。'
-    ]))+'</p>'+button('rejoin',expiredFollow?t('Join open world','加入公開世界'):t('Try again','再試一次'),true)+
+    ]))+'</p>'+button('rejoin',primaryLabel,true)+
       '<div class="panel-row">'+button('offline',isFlight(room)?t('Fly solo','單人飛行'):t('Practice vs AI','AI 練習'))+button('quit',t('Hangar','機庫'))+'</div>',actions.leave)
-    el('rejoin').onclick=()=>actions.launch('online',expiredFollow?(isPvp(room)?'pvp':'flight'):room)
+    el('rejoin').onclick=()=>{
+      if(outdated){
+        const btn=el('rejoin')
+        if(btn){
+          btn.disabled=true
+          btn.setAttribute('aria-busy','true')
+        }
+        return (actions.reload||reloadLatest)()
+      }
+      return actions.launch('online',expiredFollow?(isPvp(room)?'pvp':'flight'):room)
+    }
     el('offline').onclick=()=>actions.launch(offlineMode(roomMode(room)))
     el('quit').onclick=actions.leave
   }

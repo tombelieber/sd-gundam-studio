@@ -335,6 +335,10 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     return next
   }
   function setAutoFit(meta) { autoFitMeta = meta || null }
+  function resetGap() {
+    clearCoalesced()
+    sendAction('resetGap')
+  }
   function resetMetrics() {
     telState.workerFps = 0
     telState.workerFrameMs = 0
@@ -854,6 +858,7 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     get gpuDriverStalls50() { return telState.gpuDriverStalls50 },
     get coalescedFrames() { return coalescedCount },
     getDistrictDebug() { return workerMeta.districts ?? null },
+    resetGap,
     resetMetrics,
     setWorkerFrameListener,
     connectLookPort,

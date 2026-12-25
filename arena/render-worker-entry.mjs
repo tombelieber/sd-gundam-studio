@@ -1126,12 +1126,16 @@ function startWorkerRuntime(scope) {
     switch (msg.action) {
       case 'visibility':
         shims?.setHidden(msg.hidden)
-        if (msg.hidden) {
-          lastDrawAt = 0
-          accumulatedDt = 0
-          missedRafAt = 0
-          prevRafAt = 0
-        }
+        lastDrawAt = 0
+        accumulatedDt = 0
+        missedRafAt = 0
+        prevRafAt = 0
+        break
+      case 'resetGap':
+        lastDrawAt = 0
+        accumulatedDt = 0
+        missedRafAt = 0
+        prevRafAt = 0
         break
       case 'resetMetrics':
         workerStats.reset()
