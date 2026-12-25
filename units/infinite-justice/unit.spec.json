@@ -22,7 +22,7 @@
   },
   "chassis": {
     "proportions": "sd",
-    "height": 1,
+    "height": 1.001,
     "hitRadius": 0.9,
     "cameraOffset": [
       0,

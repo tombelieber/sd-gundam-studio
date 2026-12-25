@@ -132,7 +132,8 @@ export function createCartridgePlayer(rig, asset, specOverride = null) {
   const links = Array.isArray(asset?.links) ? asset.links : []
   const bindPose = asset?.poses?.bind || asset?.poses?.rest || []
   const span = (asset?.top ?? 6.345) - (asset?.bottom ?? 0)
-  const scale = span > 1e-4 ? TARGET_HEIGHT / span : 1
+  const heightMult = Number.isFinite(spec?.chassis?.height) && spec.chassis.height > 0.5 ? spec.chassis.height : 1
+  const scale = span > 1e-4 ? (TARGET_HEIGHT * heightMult) / span : heightMult
   const breakableParts = Array.isArray(spec?.damageModel?.breakableParts) ? spec.damageModel.breakableParts : []
 
   const bindNodes = []
@@ -365,6 +366,7 @@ export function createCartridgePlayer(rig, asset, specOverride = null) {
 
     const statusBits = p?.statusBits ?? computeStatusBits(p, now)
     const isKnockdown = (statusBits & (1 << STATUS_BIT.KNOCKDOWN)) !== 0
+    const isWakeup = (statusBits & (1 << STATUS_BIT.WAKEUP_INVULN)) !== 0
     const isStagger = (statusBits & (1 << STATUS_BIT.STAGGER)) !== 0
     const cue = activeCue || rig?.mesh?.userData?.cue || null
 
@@ -375,23 +377,26 @@ export function createCartridgePlayer(rig, asset, specOverride = null) {
       nextClip = pickClip('idle', 'Float', 'flight')
       nextDur = 5.0
     } else if (isKnockdown) {
-      nextClip = pickClip(reactions.knockdownClips?.launch, 'flip', 'Comet', 'idle')
+      nextClip = pickClip('knockdown', reactions.knockdownClips?.launch, 'flip', 'Comet')
       nextDur = 1.4
+    } else if (isWakeup && !cue) {
+      nextClip = pickClip('wakeup', reactions.knockdownClips?.wakeup, 'idle', 'Float')
+      nextDur = 0.8
     } else if (isStagger) {
-      nextClip = pickClip(reactions.staggerClip, 'guard', 'Aegis', 'idle')
+      nextClip = pickClip('hit_flinch', 'stagger', reactions.staggerClip, 'guard')
       nextDur = 1.2
     } else if (guarding) {
-      nextClip = pickClip('guard', 'Aegis', 'idle')
+      nextClip = pickClip('guard_active', 'guard', 'Aegis', 'idle')
       nextDur = 4.0
     } else if (cue) {
       nextClip = pickClip(cue.clip, 'rifle', 'Crosslight', 'idle')
       nextDur = Number.isFinite(cue.dur) ? cue.dur : 1.2
     } else if (deploy.transitioning) {
       nextClip = pickClip(
+        goalForm ? 'mode_deploy' : 'mode_retract',
         goalForm ? caps.modeClips?.enter : caps.modeClips?.exit,
         'Aurora',
-        'flight',
-        'idle'
+        'flight'
       )
       nextDur = 2.4
     } else if (run > 0.15 || air > 0.1 || tilt > 0.1) {
@@ -481,6 +486,11 @@ export function createCartridgePlayer(rig, asset, specOverride = null) {
       triggerHitImpulse(e.hitImpulseDir || p?.hitImpulseDir || 0, Boolean(e.blocked), false)
     } else if (e.type === 'clash' && (e.id === p?.id || e.target === p?.id)) {
       triggerHitImpulse(0, false, true)
+      if (motion.melee_clash) {
+        activeCue = { type: 'clash', weapon: 3, isUlt: false, clip: 'melee_clash', dur: 0.75, elapsed: 0, time: 0, timeline: null }
+        clipClock = 0
+        if (rig?.mesh?.userData) rig.mesh.userData.cue = activeCue
+      }
     } else if (e.id === p?.id && (
       e.type === 'shot' || e.type === 'slash' || e.type === 'burst' || e.type === 'missile' ||
       e.type === 'prime' || e.type === 'ultCharge' || e.type === 'mapWarn' || e.type === 'mapFire' || e.type === 'podFire'
@@ -489,12 +499,18 @@ export function createCartridgePlayer(rig, asset, specOverride = null) {
       const wSlot = isUlt ? 4 : (e.weapon || p?.weapon || 1)
       const formIdx = Number(p?.mobilityMode) ? 1 : 0
       const resolved = resolveTimelineForAction(wSlot, isUlt, formIdx, p?.altMask || 0, Boolean(p?.fullEx))
-      if (!(isUlt && activeCue?.isUlt && activeCue.clip === resolved.clip)) {
+      let chosenClip = resolved.clip
+      if (e.type === 'slash' && !isUlt) {
+        const comboIdx = Math.max(1, Math.min(3, e.combo || 1))
+        const meleeKey = e.counter && motion.counter_slash ? 'counter_slash' : (`melee_${comboIdx}`)
+        if (motion[meleeKey]) chosenClip = meleeKey
+      }
+      if (!(isUlt && activeCue?.isUlt && activeCue.clip === chosenClip)) {
         activeCue = {
           type: e.type,
           weapon: wSlot,
           isUlt,
-          clip: resolved.clip,
+          clip: chosenClip,
           dur: isUlt ? resolved.dur : Math.min(resolved.dur, 1.05),
           elapsed: 0,
           time: 0,

@@ -7,6 +7,40 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-26-four-suits-combat-motion-v137': Object.freeze([
+    {
+      id: 'v137-four-suits-motion',
+      kind: 'single',
+      src: M('v137-four-suits-motion.webp'),
+      tag: {
+        en: 'WAVE 0 · 4-SUIT MOTION OVERHAUL',
+        'zh-HK': 'Wave 0・四機動作精修',
+        'zh-TW': 'Wave 0・四機動作精修',
+        'zh-CN': 'Wave 0・四机动作精修',
+        ja: 'Wave 0・4機モーション刷新',
+        ko: 'Wave 0 · 4기 모션 개편',
+        th: 'Wave 0 · อัปเกรดท่าทั้ง 4 เครื่อง'
+      },
+      title: {
+        en: 'Refined Mechanical Arm Articulation, Proportions & Combat Reactions',
+        'zh-HK': '機械關節軸向全面校準・四機比例與戰鬥反應升級',
+        'zh-TW': '機械關節軸向全面校準・四機比例與戰鬥反應升級',
+        'zh-CN': '机械关节轴向全面校准・四机比例与战斗反应升级',
+        ja: '機械関節軸の精密調整・4機バランスと戦闘リアクション強化',
+        ko: '기계 관절 축 정밀 보정 · 4기 비율 및 전투 리액션 강화',
+        th: 'ปรับแกนข้อต่อจักรกลแม่นยำ · สัดส่วนและท่าตอบสนองครบ 4 เครื่อง'
+      },
+      caption: {
+        en: 'Side-by-side showcase of the four refined mobile suits: calibrated SD heights, clean hinge alignment, three-hit melee combos, clash/counter poses and full stagger/knockdown/wakeup reactions.',
+        'zh-HK': '四部精修機體實機姿態對照：統一 SD 身高比例、零扭臂機械關節、三段連擊、拼刀反擊同完整硬直/擊倒/起身動作。',
+        'zh-TW': '四架精修機體實機姿態對照：統一 SD 身高比例、零扭臂機械關節、三段連擊、拼刀反擊與完整硬直/擊倒/起身動作。',
+        'zh-CN': '四台精修机体实机姿态对照：统一 SD 身高比例、零扭臂机械关节、三段连击、拼刀反击与完整硬直/击倒/起身动作。',
+        ja: '調整済み4機のモーション比較：統一SD身長、自然な関節軸、3段格闘、つばぜり合い・カウンター、怯み・ダウン・起き上がり動作。',
+        ko: '개편된 4기의 모션 비교: 통일된 SD 신장, 자연스러운 관절 축, 3단 근접 콤보, 격돌/반격 및 경직/다운/기상 동작.',
+        th: 'ภาพรวมท่าชุดใหม่ของทั้ง 4 เครื่อง: สัดส่วน SD สมดุล ข้อต่อเป็นธรรมชาติ คอมโบประชิด 3 จังหวะ ท่าปะทะ/สวนกลับ และท่าล้ม/ลุกขึ้นครบชุด'
+      }
+    }
+  ]),
   '2026-12-25-multi-suit-crowd-webgpu-v136': Object.freeze([
     {
       id: 'v136-webgpu-engine',

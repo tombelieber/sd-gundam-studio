@@ -359,8 +359,8 @@ describe('unit-specs: 4 SEED manifests & resolveUnitUlt', () => {
 
     // Flexibility-tax Ult costs & calibrated melee combo Down Value (30 + 30 + 45 = 105 >= 100)
     assert.equal(sf.ults['himat-full-burst'].chargeCost, 1650)
-    assert.equal(sf.ults['himat-full-burst'].fastDuration, 3.0)
-    assert.equal(sf.ults['himat-full-burst'].fullDuration, 3.0)
+    assert.equal(sf.ults['himat-full-burst'].fastDuration, 3.5)
+    assert.equal(sf.ults['himat-full-burst'].fullDuration, 3.5)
     assert.equal(destiny.ults['m2000gx-pierce'].chargeCost, 1800)
     assert.equal(destiny.ults['arondight-palma-ex'].chargeCost, 1800)
     assert.equal(ij.ults['fatum-volley-ex'].chargeCost, 1800)

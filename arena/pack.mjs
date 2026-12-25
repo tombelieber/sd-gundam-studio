@@ -59,16 +59,19 @@ async function bakeUnitSpec(spec,input,assets,cache,read,sha,write,check){
   const fileHash=isLegacy
     ? (check(file,'eda2e16ff123b3444d6678ac7f2de3a5e286e7ce7a86d2d50f06ada64a84df76'),sha(fs.readFileSync(file)))
     : sha(fs.readFileSync(file))
+  const extraGlb=isLegacy?path.join(input,'sf-ggen-actions.glb'):''
+  const hasExtraGlb=Boolean(extraGlb&&fs.existsSync(extraGlb)&&fs.lstatSync(extraGlb).isFile())
+  const extraHash=hasExtraGlb?sha(fs.readFileSync(extraGlb)):''
   const specText=JSON.stringify(spec)
   const coatings=isLegacy?(read('bake-paint.mjs')+read('../enamel.js')+read('../wing-coat.js')+read('../fans.json')):''
-  const id=sha('cartridge-v4:'+spec.slug+':'+fileHash+specText+coatings+read('bake-rig.mjs')+read('bake-motion.mjs')+read('occlusion.mjs')+read('../motion-player.js')+read('../package-lock.json'))
+  const id=sha('cartridge-v4:'+spec.slug+':'+fileHash+extraHash+specText+coatings+read('bake-rig.mjs')+read('bake-motion.mjs')+read('occlusion.mjs')+read('../motion-player.js')+read('../package-lock.json'))
   const stored=path.join(cache,'cart-'+id+'.bin')
   if(!fs.existsSync(stored)){
     const tmp=stored+'.'+process.pid
     const {importUnitCartridge}=await import('../scripts/import-unit-cartridge.mjs')
     const stageDir=path.join(cache,'tmp-'+process.pid+'-'+spec.slug)
     const specPath=path.resolve('units',spec.slug,'unit.spec.json')
-    await importUnitCartridge({slug:spec.slug,glb:file,spec:specPath,outDir:stageDir,quiet:true})
+    await importUnitCartridge({slug:spec.slug,glb:file,extraActionsGlb:hasExtraGlb?extraGlb:'',spec:specPath,outDir:stageDir,quiet:true})
     fs.renameSync(path.join(stageDir,spec.slug+'.cartridge.bin'),tmp)
     fs.rmSync(stageDir,{recursive:true,force:true})
     fs.renameSync(tmp,stored)

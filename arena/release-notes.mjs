@@ -26,10 +26,10 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-25-multi-suit-crowd-webgpu-v136',
-    version: 'v1.36',
-    date: '2026-12-25',
-    category: 'performance',
+    id: '2026-12-26-four-suits-combat-motion-v137',
+    version: 'v1.37',
+    date: '2026-12-26',
+    category: 'combat',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -39,6 +39,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Refined Four-Suit Combat Animations, Accurate Proportions & Melee Clash Poses',
+      'zh-HK': '四機全面動作精修・官設比例校準・連段拼刀與受擊姿態升級',
+      'zh-TW': '四機全面動作精修・官設比例校準・連段拼刀與受擊姿態升級',
+      'zh-CN': '四机全面动作精修・官设比例校准・连段拼刀与受击姿态升级',
+      ja: '4機の戦闘モーション全面刷新・プロポーション調整・近接つばぜり合い対応',
+      ko: '4기 전투 모션 전면 개편 · 비율 정밀 조정 · 근접 격돌 포즈 추가',
+      th: 'อัปเกรดท่าต่อสู้ครบทั้ง 4 เครื่อง · ปรับสัดส่วนสมจริง · เพิ่มท่าปะทะระยะประชิด'
+    },
+    summary: {
+      en: 'All four playable mobile suits now run freshly refined 60Hz mechanical arm and weapon animations with corrected relative heights, cleaner active guard and mode-shift transitions, three-stage melee combos, clash and counter poses, plus dedicated stagger, knockdown and wakeup reactions.',
+      'zh-HK': '全部 4 部可選機體換上全新 60Hz 機械關節與武器動作：修正機體相對身高比例，強化舉盾防禦同型態切換過渡，加入三段近戰連擊、拼刀同反擊斬姿態，以及獨立硬直、擊倒與起身反應。',
+      'zh-TW': '全部 4 架可選機體換上全新 60Hz 機械關節與武器動作：修正機體相對身高比例，強化舉盾防禦與型態切換過渡，加入三段近戰連擊、拼刀與反擊斬姿態，以及獨立硬直、擊倒與起身反應。',
+      'zh-CN': '全部 4 台可选机体换上全新 60Hz 机械关节与武器动作：修正机体相对身高比例，强化举盾防御与形态切换过渡，加入三段近战连击、拼刀与反击斩姿态，以及独立硬直、击倒与起身反应。',
+      ja: 'プレイ可能な4機すべてに60Hzの精密な腕部・武装モーションを適用しました。機体ごとの相対身長バランスを整え、防御構えや形態変化の遷移を滑らかにし、3段格闘コンボ・つばぜり合い・カウンター・怯み・ダウン・起き上がり専用ポーズを追加しています。',
+      ko: '플레이 가능한 4기 모두 새로 다듬은 60Hz 관절·무장 애니메이션을 적용했습니다. 기체별 상대 신장을 정밀하게 맞추고 방어와 폼 체인지 전환을 개선했으며, 3단 근접 콤보·격돌·반격과 경직·다운·기상 전용 모션을 추가했습니다.',
+      th: 'หุ่นทั้ง 4 เครื่องมาพร้อมแอนิเมชันข้อต่อและอาวุธ 60Hz ชุดใหม่ ปรับสัดส่วนความสูงให้ตรงกันมากขึ้น การยกโล่และเปลี่ยนโหมดลื่นไหลขึ้น พร้อมคอมโบระยะประชิด 3 จังหวะ ท่าปะทะและสวนกลับ รวมถึงท่าชะงัก ล้ม และลุกขึ้น'
+    },
+    highlights: {
+      en: [
+        'Refined arm articulation across all four suits: weapon grips, shields and shoulder mounts follow strict mechanical hinge alignment throughout every frame.',
+        'Accurate squad proportions: Strike Freedom, Destiny, Infinite Justice and Legend now stand and fly at calibrated relative SD heights.',
+        'Full combat state reactions: dedicated 3-hit melee combos, melee clash, counter slash, active guard, mode deploy/retract, stagger, knockdown and wakeup animations.'
+      ],
+      'zh-HK': [
+        '四機手臂關節全面校準：所有握槍、持盾同肩甲動作全程鎖定機械鉸鏈軸向，告別扭臂穿模。',
+        '小隊比例更精準：突擊自由、命運、無限正義同傳說改用對齊官設嘅相對 SD 身高比例。',
+        '完整戰鬥狀態動作：新增三段近戰連擊、拼刀、反擊斬、舉盾、展開/收回、硬直、擊倒與起身專用動作。'
+      ],
+      'zh-TW': [
+        '四機手臂關節全面校準：所有握槍、持盾與肩甲動作全程鎖定機械鉸鏈軸向，告別扭臂穿模。',
+        '小隊比例更精準：突擊自由、命運、無限正義與傳說改用對齊官設的相對 SD 身高比例。',
+        '完整戰鬥狀態動作：新增三段近戰連擊、拼刀、反擊斬、舉盾、展開/收回、硬直、擊倒與起身專用動作。'
+      ],
+      'zh-CN': [
+        '四机手臂关节全面校准：所有握枪、持盾与肩甲动作全程锁定机械铰链轴向，告别扭臂穿模。',
+        '小队比例更精准：突击自由、命运、无限正义与传说改用对齐官设的相对 SD 身高比例。',
+        '完整战斗状态动作：新增三段近战连击、拼刀、反击斩、举盾、展开/收回、硬直、击倒与起身专用动作。'
+      ],
+      ja: [
+        '4機の腕部可動を全面調整：射撃・シールド・肩部の各モーションで機械的な関節軸を厳密に維持します。',
+        '機体プロポーション最適化：4機それぞれの相対SD身長バランスを調整しました。',
+        '豊富な戦闘ステート動作：3段格闘、つばぜり合い、カウンター斬り、ガード、変形遷移、怯み、ダウン、起き上がりに対応。'
+      ],
+      ko: [
+        '4기 팔 관절 전면 보정: 사격·실드·어깨 동작 전반에서 기계적 힌지 축을 정밀하게 유지합니다.',
+        '정확한 기체 비율: 4기의 상대 SD 신장 밸런스를 보정했습니다.',
+        '전체 전투 상태 모션: 3단 근접 콤보, 격돌, 반격, 방어, 폼 전환, 경직, 다운, 기상 애니메이션을 지원합니다.'
+      ],
+      th: [
+        'ปรับแนวข้อต่อแขนครบทั้ง 4 เครื่อง: ท่าถืออาวุธและโล่ยึดตามแกนบานพับจักรกลอย่างแม่นยำทุกเฟรม',
+        'สัดส่วนทีมสมจริงขึ้น: ปรับความสูง SD สัมพัทธ์ของทั้ง 4 เครื่องให้ได้มาตรฐานเดียวกัน',
+        'ท่าปฏิกิริยาครบชุด: คอมโบประชิด 3 จังหวะ ท่าปะทะ ฟันสวน ป้องกัน เปลี่ยนโหมด ชะงัก ล้ม และลุกขึ้น'
+      ]
+    },
+    tip: {
+      en: { keys: ['3', 'E', 'R'], text: 'Try a three-hit melee rush (3), tap active guard (E) against incoming blades, or toggle form shift (R) to see the refined arm and backpack choreography.' },
+      'zh-HK': { keys: ['3', 'E', 'R'], text: '試下用近戰（3）打三段連擊、關鍵時刻按舉盾（E）接刀，或者按 R 切換型態睇全新手臂同背包展開動作。' },
+      'zh-TW': { keys: ['3', 'E', 'R'], text: '試著用近戰（3）打出三段連擊、關鍵時刻按舉盾（E）格擋，或按 R 切換型態體驗全新手臂與背包展開動作。' },
+      'zh-CN': { keys: ['3', 'E', 'R'], text: '试试用近战（3）打出三段连击、关键时刻按举盾（E）格挡，或按 R 切换形态体验全新手臂与背包展开动作。' },
+      ja: { keys: ['3', 'E', 'R'], text: '近接（3）の3段連撃やガード（E）、形態切替（R）で新しくなった腕部とバックパックの動きを体験してください。' },
+      ko: { keys: ['3', 'E', 'R'], text: '근접(3) 3단 콤보, 가드(E), 폼 전환(R)으로 새로워진 팔과 백팩 동작을 확인해 보세요.' },
+      th: { keys: ['3', 'E', 'R'], text: 'ลองคอมโบระยะประชิด (3) กดป้องกัน (E) หรือสลับโหมด (R) เพื่อชมท่าแขนและแบ็คแพ็คชุดใหม่' }
+    }
+  },
+  {
+    id: '2026-12-25-multi-suit-crowd-webgpu-v136',
+    version: 'v1.36',
+    date: '2026-12-25',
+    category: 'performance',
+    featured: false,
+    badge: {
+      en: 'ENGINE',
+      'zh-HK': '引擎',
+      'zh-TW': '引擎',
+      'zh-CN': '引擎',
+      ja: 'エンジン',
+      ko: '엔진',
+      th: 'เอนจิน'
     },
     title: {
       en: 'Smoother Multi-Suit Crowd Battles, Per-Unit Battle Wear & Safer Mobile Memory',

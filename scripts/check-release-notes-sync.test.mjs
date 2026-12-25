@@ -152,7 +152,8 @@ test('runCli auto-defers player-change bump on non-main branches while enforcing
   ]
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rn-sync-test-'))
   try {
-    const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] })
+    const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
+    const git = (...args) => execFileSync('git', args, { cwd: dir, env: cleanEnv, stdio: ['ignore', 'pipe', 'pipe'] })
     git('init', '-b', 'main')
     git('config', 'user.email', 'test@example.com')
     git('config', 'user.name', 'Test')

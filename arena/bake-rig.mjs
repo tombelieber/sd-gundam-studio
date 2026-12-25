@@ -254,11 +254,52 @@ export async function bakeRig(input, options = {}) {
     if (!pose.every(p => p.every(Number.isFinite))) throw Error('Invalid bind at ' + clip)
     poses[label] = pose
   }
-  const clipFilter = options.clipNames || options.spec?.clipNames || null
+  const clipFilter = options.clipNames || null
   const parents = links.map(l => l.parent?.id ?? -1)
   let motion = bakeActions(actor, () => frame(links), rest, parents, clipFilter)
+  if (options.extraActionsGlb && fs.existsSync(options.extraActionsGlb)) {
+    const extraLoaded = await new GLTFLoader().parseAsync(readGlbBuffer(options.extraActionsGlb), '')
+    if (extraLoaded.animations?.length) {
+      const extraScene = extraLoaded.scene
+      const extraActor = puppet(extraScene, extraLoaded.animations)
+      extraScene.updateMatrixWorld(true)
+      const extraLinks = links.map((l, idx) => {
+        const match = extraScene.getObjectByName(l.name)
+        return match ? { o: match, parentName: l.parent?.name || null, idx, fallback: false } : { o: null, parentName: l.parent?.name || null, idx, fallback: true }
+      })
+      const extraByName = new Map()
+      for (const l of links) {
+        const m = extraScene.getObjectByName(l.name)
+        if (m) extraByName.set(l.name, m)
+      }
+      const readExtraFrame = () => extraLinks.map(({ o, parentName, idx, fallback }) => {
+        if (fallback || !o) return rest[idx].slice()
+        const parentObj = parentName ? extraByName.get(parentName) : null
+        if (!parentObj || o.parent === parentObj) {
+          return [...array(o.position), ...array(o.quaternion), ...array(o.scale)]
+        }
+        const mat = parentObj.matrixWorld.clone().invert().multiply(o.matrixWorld)
+        const p = new T.Vector3(), q = new T.Quaternion(), s = new T.Vector3()
+        mat.decompose(p, q, s)
+        if (!Number.isFinite(q.w)) q.identity()
+        return [...array(p), ...array(q), ...array(s)]
+      })
+      const extraMotion = bakeActions(extraActor, readExtraFrame, rest, parents, null)
+      for (const [clipName, clipData] of Object.entries(extraMotion.actions || {})) {
+        if (!motion.actions[clipName]) motion.actions[clipName] = clipData
+      }
+    }
+  }
+  for (const [clipName, clipData] of Object.entries({ ...motion.actions })) {
+    const w5Match = /^W5\s*•\s*(.+)$/.exec(clipName)
+    if (w5Match && !motion.actions[w5Match[1]]) {
+      motion.actions[w5Match[1]] = clipData
+    }
+  }
+  if (motion.actions.stagger && !motion.actions.hit_flinch) motion.actions.hit_flinch = motion.actions.stagger
+  if (motion.actions.hit_flinch && !motion.actions.stagger) motion.actions.stagger = motion.actions.hit_flinch
   if (typeof options.sampleExtraClips === 'function') {
-    const extraSamples = await options.sampleExtraClips({ scene, links, rest, poses })
+    const extraSamples = await options.sampleExtraClips({ scene, links, rest, poses, existingActions: motion.actions })
     if (extraSamples && Object.keys(extraSamples).length) {
       const bakedExtra = bakeClipSamples(extraSamples, rest, parents)
       motion = {

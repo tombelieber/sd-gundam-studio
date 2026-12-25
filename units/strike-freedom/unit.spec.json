@@ -370,8 +370,8 @@
     "himat-full-burst": {
       "category": "group-barrage",
       "inPlace": true,
-      "fastDuration": 3,
-      "fullDuration": 3,
+      "fastDuration": 3.5,
+      "fullDuration": 3.5,
       "studioClip": "Corona",
       "arsenalIndex": 4,
       "power": 120,

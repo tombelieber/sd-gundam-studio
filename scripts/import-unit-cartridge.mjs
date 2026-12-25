@@ -21,12 +21,15 @@ function parseArgs(argv) {
   let slug = ''
   let glb = ''
   let spec = ''
+  let extraActionsGlb = ''
   let outDir = path.join(REPO_ROOT, 'output', 'cartridges')
   let sourceRoot = process.env.STUDIO_OUTPUT_ROOT || process.env.TRIO_ROOT || ''
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--glb' && argv[i + 1]) glb = argv[++i]
     else if (a.startsWith('--glb=')) glb = a.slice(6)
+    else if (a === '--extra-actions-glb' && argv[i + 1]) extraActionsGlb = argv[++i]
+    else if (a.startsWith('--extra-actions-glb=')) extraActionsGlb = a.slice(20)
     else if (a === '--spec' && argv[i + 1]) spec = argv[++i]
     else if (a.startsWith('--spec=')) spec = a.slice(7)
     else if (a === '--out' && argv[i + 1]) outDir = argv[++i]
@@ -35,7 +38,7 @@ function parseArgs(argv) {
     else if (a.startsWith('--source-root=')) sourceRoot = a.slice(14)
     else if (!a.startsWith('-') && !slug) slug = a
   }
-  return { slug, glb, spec, outDir, sourceRoot }
+  return { slug, glb, spec, extraActionsGlb, outDir, sourceRoot }
 }
 
 function resolveDefaultGlb(slug, spec, sourceRoot) {
@@ -168,7 +171,7 @@ const CLIP_DURATIONS = {
   mounted: 3.8, dragoon: 4.0, crossFire: 4.0, spikes: 3.8, legendEx: 4.0, formation: 3.0, disc: 2.6, raised: 2.0, aegis: 2.6,
 }
 
-async function sampleProceduralClips(slug, spec, links, rest) {
+async function sampleProceduralClips(slug, spec, links, rest, existingActions = null) {
   const evaluatorPath = path.join(REPO_ROOT, 'trio', `${slug}.js`)
   if (!fs.existsSync(evaluatorPath)) return {}
   let animateUnit = null
@@ -205,7 +208,7 @@ async function sampleProceduralClips(slug, spec, links, rest) {
   if (typeof animateUnit !== 'function') return {}
   const { adapter, reset, read } = createSamplerForTrio(slug, links, rest)
   const samples = {}
-  const names = Array.isArray(spec.clipNames) ? spec.clipNames : []
+  const names = (Array.isArray(spec.clipNames) ? spec.clipNames : []).filter(n => !existingActions?.[n])
   const sampleRate = 60
   // Keep baked Cartridge clips compact & fast (sample at 60Hz over full duration capped cleanly at 3.5s)
   for (const name of names) {
@@ -226,7 +229,7 @@ async function sampleProceduralClips(slug, spec, links, rest) {
   return samples
 }
 
-export async function importUnitCartridge({ slug, glb = '', spec: specPath = '', outDir = path.join(REPO_ROOT, 'output', 'cartridges'), sourceRoot = '', quiet = false } = {}) {
+export async function importUnitCartridge({ slug, glb = '', spec: specPath = '', extraActionsGlb = '', outDir = path.join(REPO_ROOT, 'output', 'cartridges'), sourceRoot = '', quiet = false } = {}) {
   if (!slug || !/^[a-z0-9][a-z0-9-]*$/.test(slug)) {
     throw new Error(`Invalid unit slug "${slug}"`)
   }
@@ -243,13 +246,20 @@ export async function importUnitCartridge({ slug, glb = '', spec: specPath = '',
   if (!resolvedGlb || !fs.existsSync(resolvedGlb)) {
     throw new Error(`Missing source GLB for "${slug}" (pass --glb <path> or set STUDIO_OUTPUT_ROOT)`)
   }
+  const autoExtra = (!extraActionsGlb && spec?.capabilities?.hasLegacyBodyFrame)
+    ? path.join(path.dirname(resolvedGlb), 'sf-ggen-actions.glb')
+    : ''
+  const resolvedExtra = extraActionsGlb
+    ? path.resolve(extraActionsGlb)
+    : (autoExtra && fs.existsSync(autoExtra) ? autoExtra : '')
 
   const packed = await bakeRig(resolvedGlb, {
     spec,
+    extraActionsGlb: resolvedExtra || undefined,
     quiet: true,
-    sampleExtraClips: async ({ scene, links, rest }) => {
+    sampleExtraClips: async ({ scene, links, rest, existingActions }) => {
       if (scene.getObjectByName('ZGMF-X20A')) return {}
-      return sampleProceduralClips(slug, spec, links, rest)
+      return sampleProceduralClips(slug, spec, links, rest, existingActions)
     },
   })
 
