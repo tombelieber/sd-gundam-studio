@@ -11,6 +11,7 @@ import { lightRig } from './armament-optics-material.mjs'
 import { railOptics } from './armament-optics-pulse.mjs'
 import { setRigCombatState } from './weapon-blend.mjs'
 import { obstruction } from './map.mjs'
+import { resolveRigJoints } from './unit-rig-adapter.mjs'
 
 // The authored 8.215-unit silhouette is 3.22 units in the harbour. Preserve
 // Studio's light radii, colour profiles, per-side seeds and exposure order.
@@ -420,12 +421,39 @@ export function armamentOptics(scene,getPilot){
     point.copy(dir.subVectors(e.to,live).dot(e.forward)>0?live:e.to)
   }
 
+  function resolveUnitMuzzle(e,i,getAnchor,out){
+    const pilot=getPilot?.(e.id)
+    if(!pilot?.byName||resolveRigJoints(pilot.byName).isLegacyFreedom)return getAnchor?.(e.id,hardpoints[i],out)??null
+    const bn=pilot.byName
+    const pick=(...keys)=>{
+      for(let k=0;k<keys.length;k++){
+        const key=keys[k]
+        if(pilot.anchors?.[key]&&pilot.root?.visible){
+          return pilot.anchors[key].getWorldPosition(out)
+        }
+        if(bn[key]&&pilot.root?.visible){
+          return bn[key].getWorldPosition(out)
+        }
+      }
+      return null
+    }
+    if(i>=5){
+      const podIdx=i-5
+      return pick('podTip'+podIdx,'podTail'+podIdx,'Tip'+podIdx,'Tail'+podIdx,'spike0A','spike1A','plume'+(podIdx>>1)+(podIdx%2?'R':'L'),'cannonTip','cannonTipL','cannonTipR','rifleTip','RifleTip')
+    }
+    if(i===4)return pick('palmaR','palmaL','PalmaR','PalmaL','cannonTip','CannonTip','chest','rifleTip','RifleTip')
+    if(i===2||i===3){
+      const side=i===2?'R':'L'
+      return pick('cannonTip'+side,'CannonTip'+side,'cannonTip','CannonTip','rail'+side,'palma'+side,'Palma'+side,'rifleTip','RifleTip')
+    }
+    return pick('rifleTip','RifleTip','gun'+(i?'L':'R'),'palma'+(i?'L':'R'),'Palma'+(i?'L':'R'),'cannonTip','CannonTip')
+  }
+
   function paint(e,t,p,getAnchor){
     const prime=e.type==='prime'
     // Weapon 3 (Striker Salvo) renders real 3D plasma-warhead missiles in fx-weapons.mjs.
     if(e.weapon===3)return false
     const pilot=getPilot?.(e.id)
-    if(pilot&&!pilot.byName['ZGMF-X20A'])return false
     // The exterior uses the Studio trail. The cockpit has a separate
     // wrist path, so its two blades trace their own edges instead.
     if(e.weapon===1)return e.self&&e.type==='slash'&&(inside||!!pilot)
@@ -495,7 +523,7 @@ export function armamentOptics(scene,getPilot){
       }
       // Freeze world-space muzzle origin for scoped beams (even if exiting scope mid-beam).
       if(!fresh&&!e.scoped&&t<hold[e.weapon]&&p?.hp&&!p.stow&&p.weapon===e.weapon){
-        const live=getAnchor?.(e.id,hardpoints[i],liveAnchor)
+        const live=resolveUnitMuzzle(e,i,getAnchor,liveAnchor)
         if(live){
           if(i<5&&!e.preview)followBeam(socket.point,live,e)
           else socket.point.copy(live)
@@ -578,16 +606,18 @@ export function armamentOptics(scene,getPilot){
       remoteWingIds.clear()
     }
     const pilot=getPilot?.(me.id)
-    if(pilot&&!pilot.byName['ZGMF-X20A'])return
     coatLights(pilot?.mat,data)
     // Activate sightMask in 3P free-aim as well as locked-on combat views.
     const aimed=me.target>=0||(!inside&&me.hp>0&&!me.stow)
-    trails.draw(pilot,t,reduced,inside||!me.hp,aimed,camera.aspect,coarseMobile&&quality===0)
+    const hasStudioVeils=Boolean(pilot?.byName?.['Veil0.L'])
+    if(hasStudioVeils){
+      trails.draw(pilot,t,reduced,inside||!me.hp,aimed,camera.aspect,coarseMobile&&quality===0)
+    }
     for(const rid of remoteWingIds){
       const rp=getPilot?.(rid)
-      if(rp)remoteWings.draw(rp,t,false,camera.aspect)
+      if(rp&&rp.byName?.['Veil0.L'])remoteWings.draw(rp,t,false,camera.aspect)
     }
-    if(!inside&&me.hp>0&&pilot?.mesh.visible&&pilot.byName['ZGMF-X20A']){
+    if(!inside&&me.hp>0&&pilot?.mesh?.visible&&hasStudioVeils){
       const quiet=reduced||(coarseMobile&&quality===0)||(pilot.mesh.userData.isHero!==true&&pilot.mesh.geometry===pilot.asset.lod[1])
       edges.draw(camera,pilot,me,t,scale,quiet)
     }

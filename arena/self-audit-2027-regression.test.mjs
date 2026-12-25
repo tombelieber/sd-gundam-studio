@@ -30,11 +30,20 @@ function loadCachedRealFreedomAsset() {
     if (bins.length) break
   }
   bins.sort((a, b) => b.mtime - a.mtime)
-  if (!bins.length) return null
-  const raw = zlib.gunzipSync(fs.readFileSync(bins[0].full))
-  const data = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength)
-  const n = new DataView(data).getUint32(0, true)
-  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, n)))
+  let raw = null, data = null, n = 0, head = null
+  for (const bin of bins) {
+    try {
+      const r = zlib.gunzipSync(fs.readFileSync(bin.full))
+      const d = r.buffer.slice(r.byteOffset, r.byteOffset + r.byteLength)
+      const len = new DataView(d).getUint32(0, true)
+      const h = JSON.parse(new TextDecoder().decode(new Uint8Array(d, 4, len)))
+      if (Array.isArray(h?.links) && h.links.some(([name]) => name === 'ZGMF-X20A')) {
+        raw = r; data = d; n = len; head = h
+        break
+      }
+    } catch {}
+  }
+  if (!head) return null
   let offset = n + 4
   const [position, normal, paint, rig, t0, t1, t2, t3, cavityView] = [
     Int16Array, Int8Array, Uint8Array, Uint8Array,

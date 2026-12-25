@@ -17,7 +17,7 @@ export function localPaint(geometry,links,inverses){
     /^(Petal|Saber)\./.test(name)?4:/^Wrist\./.test(name)?5:0)
   for(let i=0;i<pos.count;i++){
     const bone=skin.getX(i)
-    if(!parts[bone])continue
+    if(!parts[bone]||!inverses?.[bone])continue
     const e=inverses[bone].elements
     const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i),o=i*4
     out[o]=e[0]*x+e[4]*y+e[8]*z+e[12]

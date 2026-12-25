@@ -4,6 +4,7 @@ import { V,ice,coral,rose,jade,mint,cream,fog,east,north,up,
 export const lifespan={
   prime:.32,guard:.28,shot:.76,slash:.31,missile:.66,burst:.78,hit:.92,kill:1.99,
   shieldBreak:.55,guardBreak:.55,justGuard:.38,backCrit:.32,podBreak:.46,
+  clash:.42,mapWarn:.72,mapFire:.68,
   heal:1.04,shield:.43,spawn:.59,dash:.38,land:.48,capture:.88
 }
 
@@ -170,5 +171,87 @@ export function actions({line,sprite},getAnchor) {
       }
     }
   }
-  return {slash,heal,shield:pulse,spawn:pulse,land:pulse,dash:pulse,capture:pulse}
+  function clash(e,t) {
+    const gain=clamp((.42-t)*3.2)
+    if(gain<=0)return
+    const rad=1.8+6.4*ease(t/.28)
+    sprite(e.to,2.8+rad*.35,2.8+rad*.35,cream,gain*1.35,1)
+    sprite(e.to,3.6+rad*.45,3.6+rad*.45,coral,gain*.75,4,e.seed*.01,t*4.2)
+    for(let k=0;k<2;k++){
+      const s=k?1:-1
+      a.copy(e.to).addScaledVector(east,-s*rad*.72).addScaledVector(up,-rad*.42).addScaledVector(north,s*rad*.24)
+      b.copy(e.to).addScaledVector(east,s*rad*.72).addScaledVector(up,rad*.42).addScaledVector(north,-s*rad*.24)
+      line(a,b,.24,.04,k?ice:coral,gain*1.15,.08)
+      line(a,b,.09,.02,cream,gain*1.4,.04)
+    }
+    for(let k=0;k<12;k++){
+      const ang=k*(Math.PI*2/12)+e.seed*.21
+      const elev=(seed(e.seed+k+13)-.5)*1.5
+      a.copy(e.to).addScaledVector(east,Math.cos(ang)*rad*.2).addScaledVector(north,Math.sin(ang)*rad*.2).addScaledVector(up,elev*.2)
+      b.copy(e.to).addScaledVector(east,Math.cos(ang)*rad).addScaledVector(north,Math.sin(ang)*rad).addScaledVector(up,elev*rad*.48)
+      line(a,b,.11,.012,k%3===0?cream:(k%2?ice:coral),gain*1.05,.06)
+    }
+  }
+  function mapWarn(e,t) {
+    const dur=Math.max(.1,e.life||lifespan.mapWarn)
+    const u=clamp(t/dur)
+    const pulse=.55+.45*Math.sin(t*36)
+    const gain=clamp((1-u*.35)*pulse)
+    if(gain<=0)return
+    const range=e.range||140
+    const radius=e.radius||4.5
+    dir.copy(e.forward)
+    if(dir.lengthSq()<1e-6)dir.set(0,0,-1)
+    else dir.normalize()
+    side.crossVectors(dir,up)
+    if(side.lengthSq()<1e-5)side.set(1,0,0)
+    else side.normalize()
+    edge.crossVectors(side,dir).normalize()
+    center.copy(e.body).addScaledVector(dir,range)
+    line(e.body,center,.22,.16,coral,gain*.95,.05)
+    line(e.body,center,.08,.06,cream,gain*.85,.02)
+    for(let k=0;k<4;k++){
+      const ang=k*Math.PI*.5+Math.PI*.25
+      const ca=Math.cos(ang)*radius,sa=Math.sin(ang)*radius
+      a.copy(e.body).addScaledVector(side,ca).addScaledVector(edge,sa)
+      b.copy(center).addScaledVector(side,ca).addScaledVector(edge,sa)
+      line(a,b,.12,.08,k%2?rose:coral,gain*.72,.04)
+    }
+    sprite(e.body,1.8+u*1.8,1.8+u*1.8,coral,gain*1.15,1)
+  }
+  function mapFire(e,t) {
+    const dur=Math.max(.1,e.life||lifespan.mapFire)
+    const gain=clamp((1-t/dur)*1.45)
+    if(gain<=0)return
+    const primary=e.enemy?coral:mint
+    const accent=e.enemy?rose:jade
+    const width=3.4*(.45+.55*gain)
+    dir.subVectors(e.to,e.body)
+    const len=dir.length()
+    if(len<1e-3)return
+    dir.divideScalar(len)
+    side.crossVectors(dir,up)
+    if(side.lengthSq()<1e-5)side.set(1,0,0)
+    else side.normalize()
+    edge.crossVectors(side,dir).normalize()
+    line(e.body,e.to,width,width*.85,accent,gain*.78,.14)
+    line(e.body,e.to,width*.58,width*.52,primary,gain*1.15,.08)
+    line(e.body,e.to,width*.26,width*.22,cream,gain*1.5,.04)
+    sprite(e.body,4.6*gain+1.4,4.6*gain+1.4,cream,gain*1.4,1)
+    sprite(e.to,6.4*gain+1.8,6.4*gain+1.8,primary,gain*1.3,1)
+    const segs=12
+    for(let h=0;h<2;h++){
+      for(let i=0;i<=segs;i++){
+        const f=i/segs
+        const ang=f*14+t*18+h*Math.PI
+        const rad=width*.65*(.65+.35*Math.sin(f*Math.PI))
+        b.copy(e.body).addScaledVector(dir,len*f)
+          .addScaledVector(side,Math.cos(ang)*rad)
+          .addScaledVector(edge,Math.sin(ang)*rad)
+        if(i>0)line(a,b,.22,.18,h?cream:primary,gain*.82,.04)
+        a.copy(b)
+      }
+    }
+  }
+  return {slash,heal,shield:pulse,spawn:pulse,land:pulse,dash:pulse,capture:pulse,clash,mapWarn,mapFire}
 }

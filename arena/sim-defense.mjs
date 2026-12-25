@@ -1,5 +1,6 @@
 import { blocked } from './map.mjs'
 import { center, range } from './sim-aim.mjs'
+import { resolveDefenseSpec } from './unit-kit-resolver.mjs'
 
 export const SHIELD_HP_BY_ROLE = Object.freeze([180, 260, 150])
 export const SHIELD_REGEN_DELAY = 5.0
@@ -8,7 +9,13 @@ export const SHIELD_BREAK_COOLDOWN = 20.0
 export const SHIELD_BREAK_REBOOT_FRAC = 0.25
 export const SHIELD_BREAK_STAGGER = 0.8
 export const JUST_GUARD_WINDOW = 0.22
+export const PARRY_JUST_GUARD_WINDOW = 0.30
 export const JUST_GUARD_BOOST_RESTORE = 25
+export const GUARD_COUNTER_WINDOW = 2.0
+
+export function resolveDefenseType(q) {
+  return resolveDefenseSpec(q?.unit ?? 0)?.type ?? 'beam'
+}
 
 // cos(65°) = 130° total front arc for Active Front Guard (E).
 const ACTIVE_FRONT_COS = Math.cos((65 * Math.PI) / 180)
@@ -29,6 +36,7 @@ export function resetShield(p) {
   p.shieldCooldown = 0
   p.shieldBroken = false
   p.lastShieldHitAt = -100
+  p.guardCounterUntil = 0
   if (p.passiveShield === undefined) p.passiveShield = true
 }
 
@@ -61,8 +69,11 @@ export function posture(state, p, input, g) {
   if (typeof input.passiveShield === 'boolean') p.passiveShield = input.passiveShield
   if (input.weapon !== 2 && (input.dragoonMode === 0 || input.dragoonMode === 1)) p.dragoonMode = input.dragoonMode
   if (input.mobilityMode === 0 || input.mobilityMode === 1) p.mobilityMode = input.mobilityMode
+  if (Number.isInteger(input.altMask) && input.altMask >= 0) p.altMask = input.altMask
   const now = state.time
-  const shieldReady = (p.shieldCooldownUntil ?? 0) <= now && (p.shieldHp ?? maxShieldForRole(p.role)) > 0
+  const defSpec = resolveDefenseSpec(p.unit ?? 0)
+  const isParryEvade = defSpec?.type === 'parry-evade'
+  const shieldReady = isParryEvade || ((p.shieldCooldownUntil ?? 0) <= now && (p.shieldHp ?? maxShieldForRole(p.role)) > 0)
   const notStaggered = (p.staggerUntil ?? 0) <= now || (p.ultWindup ?? 0) > 0
   const requested = Number.isInteger(input.guard) && input.guard >= 1 && input.guard <= 3 ? input.guard : 0
   const last = p.guard
@@ -114,9 +125,12 @@ export function isBackAttack(q, origin) {
 }
 
 // blocked codes: 0 = none, 1 = active guard, 2 = Just Guard (0 dmg + +25 boost), 3 = passive shield
+// Supports 5 Contract v1 defense types: beam, hybrid, physical, remote-barrier, parry-evade.
 export function mitigate(state, q, g, power, origin, weapon = 2, opts = null) {
   const now = state.time
   if (!Number.isFinite(q.maxShieldHp) || q.maxShieldHp <= 0) resetShield(q)
+  const defSpec = resolveDefenseSpec(q.unit ?? 0)
+  const defenseType = opts?.defenseType ?? defSpec?.type ?? 'beam'
   const barrier = state.players.some(ally => ally && !ally.vacant && ally.team === q.team && ally.shield > 0 &&
     range(ally, q) <= 8 && !blocked(center(q), center(ally), 0, state.damageChunks, state.airspace))
   // Permanent 0.6x dash DR removed in Combat 2.0 (rely on 0.25s Step-Cut evade instead).
@@ -125,12 +139,28 @@ export function mitigate(state, q, g, power, origin, weapon = 2, opts = null) {
   if (superArmor) scale *= 0.6
   let blockKind = barrier ? 1 : 0
   let shieldBrokenNow = false
-  const shieldIntact = (q.shieldCooldownUntil ?? 0) <= now && (q.shieldHp ?? 0) > 0
-  const isSaber = weapon === 1
-  const shieldMult = (weapon === 1 || weapon === 4 || weapon === 7 || weapon === 8) ? 1.5 : 1
+  const isParryEvade = defenseType === 'parry-evade'
+  const isRemoteBarrier = defenseType === 'remote-barrier'
+  const isHybrid = defenseType === 'hybrid'
+  const isPhysical = defenseType === 'physical'
+  const isPhysicalIncoming = opts?.damageKind === 'physical' || weapon === 7
+  const shieldIntact = isParryEvade || ((q.shieldCooldownUntil ?? 0) <= now && (q.shieldHp ?? 0) > 0)
+  const isSaber = weapon === 1 || opts?.damageKind === 'melee'
+  const baseBreakMult = (weapon === 1 || weapon === 4 || weapon === 7 || weapon === 8) ? 1.5 : 1
+  const incomingBreakMult = Number.isFinite(opts?.shieldBreakMult) && opts.shieldBreakMult > 0 ? opts.shieldBreakMult : 1
+  // Hybrid/Physical shields resist physical rounds more efficiently; remote-barrier absorbs both.
+  const defTypeDrainMult = isPhysical && isPhysicalIncoming ? 0.75
+    : isHybrid && isPhysicalIncoming ? 0.85
+      : 1
+  const shieldMult = baseBreakMult * incomingBreakMult * defTypeDrainMult
+  let shieldDrained = 0
+  let counterReady = false
 
   const applyShieldDrain = dmg => {
-    q.shieldHp = Math.max(0, (q.shieldHp ?? 0) - dmg * shieldMult)
+    const before = q.shieldHp ?? 0
+    const drain = dmg * shieldMult
+    q.shieldHp = Math.max(0, before - drain)
+    shieldDrained = before - q.shieldHp
     q.lastShieldHitAt = now
     if (q.shieldHp <= 0) {
       q.shieldHp = 0
@@ -146,33 +176,52 @@ export function mitigate(state, q, g, power, origin, weapon = 2, opts = null) {
     }
   }
 
-  // 1. Active Front Guard (E): 130° arc, 75% DR, 0.22s Just Guard parry window.
-  if (q.guard && shieldIntact && facingActive(q, origin)) {
-    const justGuard = now - (g.guardRaisedAt ?? -100) <= JUST_GUARD_WINDOW
+  const grantCounterIfSupported = () => {
+    if (defSpec?.hasCounter && (q.unit === 3 || isParryEvade)) {
+      q.guardCounterUntil = now + GUARD_COUNTER_WINDOW
+      counterReady = true
+    }
+  }
+
+  // 1. Active Front Guard (E): 130° arc (360° for remote-barrier), Just Guard parry window.
+  const activeFacingOk = isRemoteBarrier || facingActive(q, origin)
+  if (q.guard && shieldIntact && activeFacingOk) {
+    const jgWindow = isParryEvade ? PARRY_JUST_GUARD_WINDOW : JUST_GUARD_WINDOW
+    const justGuard = now - (g.guardRaisedAt ?? -100) <= jgWindow
     if (justGuard) {
       q.boost = Math.min(100, (q.boost ?? 0) + JUST_GUARD_BOOST_RESTORE)
-      return { scale: 0, blocked: 2, justGuard: true, shieldBroken: false }
+      grantCounterIfSupported()
+      return { scale: 0, blocked: 2, justGuard: true, shieldBroken: false, shieldDrained: 0, counterReady, defenseType }
+    }
+    if (isParryEvade) {
+      // Timed evade stance outside parry window offers brief partial mitigation without shield HP drain.
+      return { scale: Math.min(scale, 0.55 * (superArmor ? 0.6 : 1)), blocked: 1, justGuard: false, shieldBroken: false, shieldDrained: 0, counterReady: false, defenseType }
     }
     applyShieldDrain(power)
+    if (!shieldBrokenNow) grantCounterIfSupported()
     // Beam Saber pierces active guard hull DR while still dealing 1.5x shield break damage.
     if (isSaber) {
-      return { scale: superArmor ? (barrier ? .3 : 1) * 0.6 : (barrier ? .3 : 1), blocked: 0, justGuard: false, shieldBroken: shieldBrokenNow, pierced: true }
+      return { scale: superArmor ? (barrier ? .3 : 1) * 0.6 : (barrier ? .3 : 1), blocked: 0, justGuard: false, shieldBroken: shieldBrokenNow, pierced: true, shieldDrained, counterReady, defenseType }
     }
-    return { scale: Math.min(scale, 0.25 * (superArmor ? 0.6 : 1)), blocked: 1, justGuard: false, shieldBroken: shieldBrokenNow }
+    const activeDr = isRemoteBarrier ? 0.35 : isHybrid && isPhysicalIncoming ? 0.20 : 0.25
+    return { scale: Math.min(scale, activeDr * (superArmor ? 0.6 : 1)), blocked: 1, justGuard: false, shieldBroken: shieldBrokenNow, shieldDrained, counterReady, defenseType }
   }
 
-  // 2. SDGO Passive Shield (Default ON, toggleable): left-front ~75° arc, 50% DR.
+  // 2. SDGO Passive Shield (Default ON, toggleable): left-front ~75° arc (360° for remote-barrier).
   // Precision Scoped Sniper Head/Camera crits bypass passive side-shield auto-block
   // (Active Front Guard E / Just Guard can still block/parry).
-  const bypassPassive = !!(opts?.scoped && opts?.crit)
-  if (!bypassPassive && q.passiveShield !== false && !q.guard && shieldIntact && facingPassive(q, origin)) {
+  const bypassPassive = !!(opts?.scoped && opts?.crit) || isParryEvade || Boolean(defSpec?.hidePassiveSlot)
+  const passiveFacingOk = isRemoteBarrier || facingPassive(q, origin)
+  if (!bypassPassive && q.passiveShield !== false && !q.guard && shieldIntact && passiveFacingOk) {
     applyShieldDrain(power)
+    if (!shieldBrokenNow && q.unit === 3 && defSpec?.hasCounter) grantCounterIfSupported()
     // Beam Saber pierces passive guard hull DR while still dealing 1.5x shield break damage.
     if (isSaber) {
-      return { scale: superArmor ? (barrier ? .3 : 1) * 0.6 : (barrier ? .3 : 1), blocked: 0, justGuard: false, shieldBroken: shieldBrokenNow, pierced: true }
+      return { scale: superArmor ? (barrier ? .3 : 1) * 0.6 : (barrier ? .3 : 1), blocked: 0, justGuard: false, shieldBroken: shieldBrokenNow, pierced: true, shieldDrained, counterReady, defenseType }
     }
-    return { scale: Math.min(scale, 0.5 * (superArmor ? 0.6 : 1)), blocked: 3, justGuard: false, shieldBroken: shieldBrokenNow }
+    const passiveDr = isRemoteBarrier ? 0.60 : isPhysical && isPhysicalIncoming ? 0.42 : 0.50
+    return { scale: Math.min(scale, passiveDr * (superArmor ? 0.6 : 1)), blocked: 3, justGuard: false, shieldBroken: shieldBrokenNow, shieldDrained, counterReady, defenseType }
   }
 
-  return { scale, blocked: blockKind, justGuard: false, shieldBroken: false }
+  return { scale, blocked: blockKind, justGuard: false, shieldBroken: false, shieldDrained: 0, counterReady: false, defenseType }
 }

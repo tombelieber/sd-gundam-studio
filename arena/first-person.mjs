@@ -5,6 +5,7 @@ import {forearms} from './forearms.mjs'
 import {viewAim} from './aim-view.mjs'
 import {sets} from '../pilot/control.mjs'
 import {isUnitRigReady, resolveRigJoints} from './unit-rig-adapter.mjs'
+import {isTrioRig, resolveTrioSlug} from './trio-arena-bridge.mjs'
 
 const {damp,clamp,smoothstep}=T.MathUtils
 const sides=['R','L']
@@ -107,6 +108,12 @@ export function firstPerson(scene,assets,fleet){
     px=x;py=y;phx=halfX;phy=halfY;psize=size
     const linked=gear.id==='linked'
     const blades=gear.id==='blades'
+    const isTrio=!joints.isLegacyFreedom&&isTrioRig(n)
+    const trioSlug=isTrio?(gear.slug||resolveTrioSlug(n)):null
+    // Eye1P framing for Trio rigs (keeps center reticle 100% clear; Freedom stays untouched).
+    const eye1POffset=isTrio&&n.Eye1P&&joints.head
+      ? clamp((n.Eye1P.position.y-joints.head.position.y)*.08,-.08,.08)
+      : 0
     // During a swap the spare shoulder can still be blending its old prop.
     // Use Studio's selected hand even on an immediate discharge.
     const kit=joints.isLegacyFreedom&&sets[gear.id]
@@ -117,10 +124,72 @@ export function firstPerson(scene,assets,fleet){
       const folded=gear.shield>0||(gear.panels?.L||0)>0||(gear.panels?.R||0)>0
       joined=folded?0:Math.min(n['Set.L']?.scale.x??0,n['Set.R']?.scale.x??0)
     }
-    const chest=sight.set(0,-.96*halfY,-.62).applyMatrix4(camera.matrixWorld)
+    const chest=sight.set(0,(-.96+eye1POffset)*halfY,-.62).applyMatrix4(camera.matrixWorld)
     ports.set('chest',portVec('chest').copy(chest))
     const shieldBroken=Boolean(me.shieldBroken)||(me.shieldHp??1)<=0
     const effectivePassive=shieldBroken?0:passiveShield
+    if(isTrio){
+      const rTip=n.RifleTip||n.Rifle
+      const cTip=n.CannonTip||n.CannonTipR||n.CannonTipL
+      const lTip=n.PalmaL||n.GrappleTip||n.SaberTipL
+      const wSlot=me.weapon||1
+      const guardL=(gear.panels?.L||0)>.03
+      const guardR=(gear.panels?.R||0)>.03
+      const shieldPoseL=guardL||Boolean((effectivePassive&1))
+      const shieldPoseR=guardR||Boolean((effectivePassive&2))
+      const pZ=1.12-.14*(boost*power)
+      // Right viewmodel: primary rifle, M2000GX under-optic sniper barrel, Arondight/Lacerta/Twinblade, or Palma.
+      const rightAnchor=trioSlug==='destiny'&&wSlot===2&&n.Cannon?n.Cannon
+        : trioSlug==='destiny'&&wSlot===3&&n.Sword?n.Sword
+          : trioSlug==='destiny'&&wSlot===4&&n.PalmaR?n.PalmaR
+            : (wSlot===3&&(n.SaberR||n.Sword))?(n.SaberR||n.Sword)
+              : (n.Rifle||joints.handR)
+      if(rightAnchor){
+        const sniperUnder=trioSlug==='destiny'&&wSlot===2
+        const meleePose=wSlot===3
+        position(
+          (sniperUnder?.44:.60)-.08*(shieldPoseR?.5:0)-.014*lean*power,
+          (sniperUnder?-.44:meleePose?-.58:-.56)+eye1POffset+pulse+(shieldPoseR?.16:0)-.06*boost*power,
+          sniperUnder?1.02:pZ,
+          sniperUnder?.29:.31
+        )
+        frame.rotation.set(
+          (meleePose?.62:.04)+drag.pitch-.06*boost*power,
+          (sniperUnder?-.08:.12)+drag.yaw,
+          drag.roll+(shieldPoseR?-.18:meleePose?-.42:.06),
+          'YXZ'
+        )
+        frame.rotateY(PI);frame.rotateX(PI/2)
+        bind(pilot,'R',trioSlug==='destiny'&&wSlot===4?'hand':'rifle',rightAnchor,0,guardR,shieldPoseR?1:0)
+        if(rTip)ports.set('rifleTip',portVec('rifleTip').copy(sight.set(0,0,0).copy(rTip.getWorldPosition(sight))))
+        if(cTip)ports.set('cannonTip',portVec('cannonTip').copy(sight.set(0,0,0).copy(cTip.getWorldPosition(sight))))
+      }
+      // Left viewmodel: Solidus/MX2351 forearm shield, IJ carrier shield/grapple, or Palma L.
+      const leftAnchor=(guardL||shieldPoseL)&&(n.Shield||n.Guard||n.GuardL)?(n.Shield||n.Guard||n.GuardL)
+        : trioSlug==='destiny'&&wSlot===4&&n.PalmaL?n.PalmaL
+          : trioSlug==='infinite-justice'&&(wSlot===4||wSlot===5)&&(n.Grapple||n.Shield)?(n.Grapple||n.Shield)
+            : (n.Guard||joints.handL)
+      if(leftAnchor){
+        const brace=guardL?1:shieldPoseL?.55:0
+        position(
+          -.64+.10*brace-.014*lean*power,
+          -.62+eye1POffset+pulse+.28*brace-.05*boost*power,
+          1.12+.22*brace,
+          .31
+        )
+        frame.rotation.set(
+          .22+.72*brace+drag.pitch,
+          -.10-.32*brace+drag.yaw,
+          drag.roll+.12*brace,
+          'YXZ'
+        )
+        frame.rotateX(PI/2);frame.rotateY(.78+1.15*brace)
+        bind(pilot,'L','hand',leftAnchor,0,guardL,brace)
+        if(lTip)ports.set('palmaL',portVec('palmaL').copy(sight.set(0,0,0).copy(lTip.getWorldPosition(sight))))
+      }
+      operator.shields(pilot,gear,t,reduced,effectivePassive,guardImpact,shieldBroken)
+      return
+    }
     let hasSwarmPods=(me.dragoonSwarmLeft??0)>0||(me.dragoonSwarmCd??0)>0||Boolean(gear.wol?.swarmDeployed)
     const statePods=Array.isArray(state)?state:state?.dragoonPods
     if(!hasSwarmPods&&Array.isArray(statePods)){

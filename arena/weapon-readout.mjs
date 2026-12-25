@@ -4,6 +4,13 @@ import { cooldowns } from './sim-combat.mjs'
 import { blue, gold, red, glass, hairBar, traceRoundRect, type } from './instruments.mjs'
 import { isZhLocale, normalizeLocale } from './locale.mjs'
 import { translate } from './locale-translate.mjs'
+import {
+  isValidPlayableUnit,
+  resolveActiveUltSpec,
+  resolveActiveWeaponSpec,
+  resolveDefenseSpec,
+  resolveFormSpec
+} from './unit-kit-resolver.mjs'
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 const resolveWeaponLang = (zhOrLang) => typeof zhOrLang === 'string' ? (normalizeLocale(zhOrLang) || 'en') : (zhOrLang ? 'zh-HK' : 'en')
@@ -163,8 +170,30 @@ const shapes = [
   'M1 7H7L9 4H16L18 7H24V10H35V13H19L14 16H11L9 21H4L6 14H1Z',
   'M35 7H29L27 4H20L18 7H12V10H1V13H17L22 16H25L27 21H32L30 14H35Z',
   'M18 0 31 5 28 17 18 24 8 17 5 5ZM18 3 8 7 11 15 18 20 25 15 28 7ZM18 6 24 9 22 14 18 17 14 14 12 9Z',
-  'M14 1H22V8H29V16H22V23H14V16H7V8H14Z'
+  'M14 1H22V8H29V16H22V23H14V16H7V8H14Z',
+  'M3 16C7 6 19 2 31 4L27 9C19 8 11 11 8 18ZM27 9 34 15 29 19 23 13Z',
+  'M18 2A4 4 0 1 1 17.9 2ZM16 8H20V17H26L21 23H15L10 17H16ZM8 13H13V15H8ZM23 13H28V15H23Z'
 ]
+const GLYPH_ID_MAP = {
+  rifle: 2, salvo: 2, vulcan: 2,
+  sniper: 5, cannon: 5,
+  rail: 7,
+  dragoon: 6, swarm: 6, spike: 6,
+  saber: 1, greatsword: 1, staff: 1, kick: 1,
+  chest: 8, palm: 8,
+  boomerang: 13, anchor: 14
+}
+function localizeLabel(label, code) {
+  if (!label) return ''
+  if (typeof label === 'string') return label
+  const en = label.en || ''
+  const zh = label['zh-HK'] || label.zh || en
+  return translate(en, zh, code)
+}
+function unitIconFor(spec, fallback = 2) {
+  if (!spec) return fallback
+  return GLYPH_ID_MAP[spec.glyphId] ?? fallback
+}
 const paths = []
 export function glyph(g, id, x, y, size, color) {
   if (typeof Path2D === 'undefined' || !shapes[id]) return
@@ -177,10 +206,24 @@ export function glyph(g, id, x, y, size, color) {
   g.restore()
 }
 
-export function weaponMark(id, role, zh) {
+export function weaponMark(id, role, zh, unit = 0, formIdx = 0, slotIdx = 0, altMask = 0) {
+  const code = resolveWeaponLang(zh)
+  if (isValidPlayableUnit(unit) && unit > 0) {
+    if (id === 3) {
+      const pair = roles[role]
+      return pair ? { name: translate(pair[0], pair[1], code), icon: role ? 10 + role : 3 } : { name: '', icon: 3 }
+    }
+    if (id === 4) {
+      const ult = resolveActiveUltSpec(unit, formIdx, false)
+      return { name: localizeLabel(ult?.label, code) || translate('FULL BURST', '全彈發射', code), icon: 4 }
+    }
+    const resolvedSlot = slotIdx >= 1 && slotIdx <= 3 ? slotIdx : 1
+    const spec = resolveActiveWeaponSpec(unit, formIdx, resolvedSlot, altMask)
+    if (spec) return { name: localizeLabel(spec.label, code), icon: unitIconFor(spec, id) }
+  }
   const pair = id === 3 ? roles[role] : names[id]
   if (!pair) return { name: '', icon: 2 }
-  const name = translate(pair[0], pair[1], resolveWeaponLang(zh))
+  const name = translate(pair[0], pair[1], code)
   return {name, icon: id === 3 && role ? 10 + role : id}
 }
 
@@ -192,14 +235,18 @@ function shortLabel(id, role, zh) {
 export function selection(p, opts, zh) {
   const code = resolveWeaponLang(zh)
   const tr = (en, zhText) => translate(en, zhText, code)
+  const unit = isValidPlayableUnit(opts?.unit ?? p?.unit) ? (opts?.unit ?? p?.unit) : 0
   const selected = opts.weapon ?? p.weapon
-  const index = banks[opts.bank]?.includes(selected) ? opts.bank : banks.findIndex(bank => bank.includes(selected))
+  const index = unit > 0
+    ? ((opts.bank === 1 || opts.bank === 0) ? opts.bank : (p?.mobilityMode === 1 ? 1 : 0))
+    : (banks[opts.bank]?.includes(selected) ? opts.bank : banks.findIndex(bank => bank.includes(selected)))
   // Guard redirects fire to the free arm. Keep the four slots pointing to
   // their real keys so the selected loadout remains clear after release.
   const id = p.guard === 1 || p.guard === 2 ? 8 + p.guard : selected
   const cover = p.guard || opts.cover || 1
   const full = p.guard === 3
-  const weapon = weaponMark(id, p.role, code)
+  const slotIdx = opts?.slotIdx >= 1 && opts.slotIdx <= 3 ? opts.slotIdx : Math.max(1, (banks[index]?.indexOf(selected) ?? 0) + 1)
+  const weapon = weaponMark(id, p.role, code, unit, index, slotIdx, opts?.altMask ?? p?.altMask ?? 0)
   const name = p.stow ? tr('STOWED', '武裝收起') : full ? tr('FULL GUARD', '雙臂防守') : weapon.name
   const ws = readWeaponState(p, id, opts, selectScratch)
   const cost = id === 2 && opts?.twinSalvoMode ? 2 : arsenal[id].cost
@@ -285,12 +332,19 @@ function drawAmmoBar(g, x, y, w, h, ws, color, active) {
 }
 
 // Overwatch × Marvel Rivals merged bottom-center circular Ultimate Charge Ring.
-export function ultRing(g, p, zh, t = 0, reduced = false) {
+export function ultRing(g, p, zh, t = 0, reduced = false, opts = null) {
   if (!g.arc) return
   const pct = Math.max(0, Math.min(100, Math.floor(p.sp || 0)))
   const ready = pct >= 100
   const pulse = ready ? (reduced ? 0.92 : 0.72 + 0.28 * Math.sin(t * 5)) : 1
   const r = 34
+  const unit = isValidPlayableUnit(opts?.unit ?? p?.unit) ? (opts?.unit ?? p?.unit) : 0
+  const formIdx = (opts?.bank ?? p?.mobilityMode ?? 0) | 0
+  const ultSpec = unit > 0 ? resolveActiveUltSpec(unit, formIdx, Boolean(opts?.fullEx)) : null
+  const isMap = ultSpec?.category === 'map-cannon'
+  const isCombo = ultSpec?.category === 'single-combo'
+  const ringCol = isMap ? '#ff6a58' : isCombo ? '#5de8ff' : blue
+  const ringGlow = isMap ? '255,106,88' : isCombo ? '93,232,255' : '93,232,255'
   g.save()
   // Soft dark translucent core
   g.beginPath()
@@ -301,7 +355,7 @@ export function ultRing(g, p, zh, t = 0, reduced = false) {
   // Outer faint track ring
   g.beginPath()
   g.arc(0, 0, r + 4, 0, Math.PI * 2)
-  g.strokeStyle = ready ? `rgba(93,232,255,${(0.35 + 0.35 * pulse).toFixed(3)})` : 'rgba(188,218,234,0.22)'
+  g.strokeStyle = ready ? `rgba(${ringGlow},${(0.35 + 0.35 * pulse).toFixed(3)})` : 'rgba(188,218,234,0.22)'
   g.lineWidth = 1.5
   g.stroke()
 
@@ -321,12 +375,12 @@ export function ultRing(g, p, zh, t = 0, reduced = false) {
     if (ready) {
       const prevAlpha = g.globalAlpha
       g.globalAlpha = prevAlpha * 0.26
-      g.strokeStyle = blue
+      g.strokeStyle = ringCol
       g.lineWidth = 10
       g.stroke()
       g.globalAlpha = prevAlpha
     }
-    g.strokeStyle = ready ? blue : 'rgba(93,232,255,0.82)'
+    g.strokeStyle = ready ? ringCol : `rgba(${ringGlow},0.82)`
     g.lineWidth = 5
     g.stroke()
   }
@@ -335,45 +389,51 @@ export function ultRing(g, p, zh, t = 0, reduced = false) {
   if (ready) {
     g.beginPath()
     g.arc(0, 0, r - 9, 0, Math.PI * 2)
-    g.strokeStyle = `rgba(255,212,100,${(0.55 + 0.35 * pulse).toFixed(3)})`
+    g.strokeStyle = isMap
+      ? `rgba(255,140,118,${(0.55 + 0.35 * pulse).toFixed(3)})`
+      : `rgba(255,212,100,${(0.55 + 0.35 * pulse).toFixed(3)})`
     g.lineWidth = 2
     g.stroke()
   }
 
   // Center percentage + mini Full Burst glyph
-  glyph(g, 4, 0, -14, 15, ready ? gold : 'rgba(188,218,234,0.7)')
+  glyph(g, isMap ? 5 : isCombo ? 1 : 4, 0, -14, 15, ready ? (isMap ? '#ff9c8a' : gold) : 'rgba(188,218,234,0.7)')
   type(g, pct + '%', 0, 5, ready ? 19 : 18, white, 'center', 56, true)
 
-  // Bottom [Q] Full Burst pill
+  // Bottom [Q] Full Burst / dynamic Dual-Form EX pill
   const code = resolveWeaponLang(zh)
-  const label = translate('HiMAT FULL BURST', '全彈齊射', code)
-  const pw = code !== 'en' ? 98 : 114
+  const label = ultSpec
+    ? localizeLabel(ultSpec.shortLabel || ultSpec.label, code)
+    : translate('HiMAT FULL BURST', '全彈齊射', code)
+  const pw = code !== 'en' ? 98 : (ultSpec ? 118 : 114)
   glass(g, -pw / 2, r + 9, pw, 20, 10,
-    ready ? 'rgba(12,42,64,0.86)' : 'rgba(8,22,36,0.58)',
-    ready ? 'rgba(255,216,108,0.88)' : 'rgba(255,255,255,0.2)', false)
+    ready ? (isMap ? 'rgba(68,18,18,0.88)' : 'rgba(12,42,64,0.86)') : 'rgba(8,22,36,0.58)',
+    ready ? (isMap ? 'rgba(255,122,104,0.9)' : 'rgba(255,216,108,0.88)') : 'rgba(255,255,255,0.2)', false)
   keyCap(g, -pw / 2 + 13, r + 19, 'Q', ready)
-  type(g, label, -pw / 2 + 26, r + 19.5, 10.5, ready ? '#fff4cc' : frost, 'left', pw - 30, ready)
+  type(g, label, -pw / 2 + 26, r + 19.5, 10.5, ready ? (isMap ? '#ffd9d2' : '#fff4cc') : frost, 'left', pw - 30, ready)
   g.restore()
 }
 
-function slot(g, p, item, index, selected, zh, t = 0, reduced = false, opts = null) {
+function slot(g, p, item, index, selected, zh, t = 0, reduced = false, opts = null, unitSpecOverride = null) {
   const id = item[index]
-  const active = id === selected
+  const active = unitSpecOverride ? (opts?.slotIdx ? opts.slotIdx === index + 1 : id === selected) : id === selected
   const ws = readWeaponState(p, id, opts, slotScratch)
   const code = resolveWeaponLang(zh)
   const tr = (en, zhText) => translate(en, zhText, code)
-  const swarmActive = id === 6 && ws.swarmLeft > 0
+  const isSpec = Boolean(unitSpecOverride)
+  const effMaxAmmo = isSpec ? (unitSpecOverride.maxAmmo ?? 0) : ws.maxAmmo
+  const swarmActive = !isSpec && id === 6 && ws.swarmLeft > 0
   const cooling = ws.cd > 0 && !swarmActive
   const funded = ws.available
-  const ultReady = id === 4 && p.sp >= 100
-  const accent = swarmActive ? gold : cooling || ws.empty ? '#ff7d6b' : ws.low ? '#ffb95c' : id === 4 ? gold : active ? gold : blue
-  const tint = !funded || cooling ? 'rgba(182,208,224,0.48)' : id === 4 ? gold : white
+  const ultReady = !isSpec && id === 4 && p.sp >= 100
+  const accent = swarmActive ? gold : cooling || ws.empty ? '#ff7d6b' : ws.low ? '#ffb95c' : (!isSpec && id === 4) ? gold : active ? gold : blue
+  const tint = !funded || cooling ? 'rgba(182,208,224,0.48)' : (!isSpec && id === 4) ? gold : white
   const x = -234 + index * 78, y = -66, w = 72, h = 48, slant = 10
   const pulse = (ultReady || swarmActive) ? (reduced ? 0.92 : 0.65 + 0.35 * Math.sin(t * 5.5)) : 1
   const fill = swarmActive
     ? `rgba(255,196,68,${(0.22 + 0.1 * pulse).toFixed(3)})`
     : active
-      ? (id === 4 ? 'rgba(255,212,100,0.34)' : 'rgba(255,212,100,0.22)')
+      ? ((!isSpec && id === 4) ? 'rgba(255,212,100,0.34)' : 'rgba(255,212,100,0.22)')
       : ultReady
         ? `rgba(255,212,100,${(0.14 + 0.1 * pulse).toFixed(3)})`
         : cooling || ws.empty
@@ -413,22 +473,27 @@ function slot(g, p, item, index, selected, zh, t = 0, reduced = false, opts = nu
   keyCap(g, x + 15, y - 2, String(index + 1), active)
 
   // Top-right per-weapon numeric ammo count (e.g. 3/3, 6/6, 8/8, 12/12) or melee mark
-  if (ws.maxAmmo > 0 && !swarmActive && !cooling) {
+  if (effMaxAmmo > 0 && !swarmActive && !cooling) {
+    const ammoVal = isSpec ? Math.min(effMaxAmmo, ws.ammo) : ws.ammo
     const ammoCol = ws.empty ? '#ff8b7a' : ws.low ? '#ffca66' : active ? '#ffffff' : '#cde8f6'
-    type(g, `${ws.ammo}/${ws.maxAmmo}`, x + w - 6, y + 9.5, 9.5, ammoCol, 'right', 38, active || ws.low || ws.empty)
-  } else if (id === 1 && !cooling) {
+    type(g, `${ammoVal}/${effMaxAmmo}`, x + w - 6, y + 9.5, 9.5, ammoCol, 'right', 38, active || ws.low || ws.empty)
+  } else if ((isSpec ? unitSpecOverride.behavior === 'melee-combo' : id === 1) && !cooling) {
     type(g, '∞', x + w - 7, y + 9.5, 11, active ? '#9ef5ff' : 'rgba(186,220,238,0.72)', 'right', 20, true)
   }
 
-  // Weapon 5 sniper optic micro-badge (top-left of card below keycap)
-  if (id === 5) {
+  // Sniper optic micro-badge (top-left of card below keycap)
+  if (isSpec ? Boolean(unitSpecOverride.scope) : id === 5) {
     glass(g, x + 4, y + 8, 22, 12, 4, 'rgba(93,232,255,0.22)', 'rgba(93,232,255,0.68)', false)
     type(g, '16×', x + 15, y + 14.5, 8, '#e8fbff', 'center', 20, true)
+  } else if (isSpec && unitSpecOverride.isAlt) {
+    glass(g, x + 4, y + 8, 22, 12, 4, 'rgba(255,212,100,0.24)', 'rgba(255,212,100,0.72)', false)
+    type(g, 'ALT', x + 15, y + 14.5, 7.5, '#fff0b2', 'center', 20, true)
   }
 
   // Weapon glyph inside card (dimmed while cooling down so timer pops)
   const tone = cooling ? 'rgba(160,192,212,0.34)' : active ? white : tint
-  glyph(g, id === 3 && p.role ? 10 + p.role : id, x + w / 2, y + 23, 24, tone)
+  const iconId = isSpec ? unitIconFor(unitSpecOverride, id) : (id === 3 && p.role ? 10 + p.role : id)
+  glyph(g, iconId, x + w / 2, y + 23, 24, tone)
 
   // Independent countdown timer overlay for Swarm active or weapon CD (w1 Heavy Slash / w6 Swarm CD / reload lock)
   if (swarmActive) {
@@ -450,11 +515,12 @@ function slot(g, p, item, index, selected, zh, t = 0, reduced = false, opts = nu
   }
 
   // Clear readable weapon name directly underneath the card
-  type(g, shortLabel(id, p.role, zh), x + w / 2, y + h + 11, 11.5, active ? white : 'rgba(220,238,248,0.84)', 'center', w + 4, active)
+  const slotCaption = isSpec ? localizeLabel(unitSpecOverride.shortLabel || unitSpecOverride.label, code) : shortLabel(id, p.role, zh)
+  type(g, slotCaption, x + w / 2, y + h + 11, 11.5, active ? white : 'rgba(220,238,248,0.84)', 'center', w + 4, active)
 }
 
 // Compact secondary-bank mini-indicator above [R] showing off-bank weapon CDs/ammo recharging.
-function drawOffBankIndicator(g, p, bank, opts, zh) {
+function drawOffBankIndicator(g, p, bank, opts, zh, unit = 0) {
   const otherBank = bank === 0 ? 1 : 0
   const items = banks[otherBank]
   if (!items || !g.beginPath) return
@@ -462,7 +528,11 @@ function drawOffBankIndicator(g, p, bank, opts, zh) {
   const tr = (en, zhText) => translate(en, zhText, code)
   const x = -312, y = -94, w = 70, h = 22
   glass(g, x, y, w, h, 7, 'rgba(6,18,30,0.52)', 'rgba(148,218,245,0.26)', false)
-  type(g, otherBank === 1 ? tr('WOL', '光之翼') : tr('HVY', '遠程'), x + w / 2, y + 6.5, 7.5, 'rgba(182,216,236,0.78)', 'center', w - 6, true)
+  const otherForm = unit > 0 ? resolveFormSpec(unit, otherBank) : null
+  const otherLabel = otherForm
+    ? localizeLabel(otherForm.shortLabel || otherForm.label, code)
+    : (otherBank === 1 ? tr('WOL', '光之翼') : tr('HVY', '遠程'))
+  type(g, otherLabel, x + w / 2, y + 6.5, 7.5, 'rgba(182,216,236,0.78)', 'center', w - 6, true)
   const slotW = 18, gap = 4, startX = x + 5
   for (let i = 0; i < 3; i++) {
     const id = items[i]
@@ -480,11 +550,11 @@ function drawOffBankIndicator(g, p, bank, opts, zh) {
   }
 }
 
-function shieldCard(g, p, opts, zh) {
+function shieldCard(g, p, opts, zh, hidePassive = false) {
   const code = resolveWeaponLang(zh)
   const tr = (en, zhText) => translate(en, zhText, code)
   const brace = p.guard > 0
-  const passive = (opts?.passiveShield || 0) > 0
+  const passive = !hidePassive && (opts?.passiveShield || 0) > 0
   const active = brace || passive
   const x = -74, y = -138, w = 68, h = 42, slant = 10
   const fill = brace ? 'rgba(93,232,255,0.34)' : passive ? 'rgba(93,232,255,0.20)' : 'rgba(8,22,36,0.48)'
@@ -493,12 +563,14 @@ function shieldCard(g, p, opts, zh) {
   keyCap(g, x + w / 2, y - 2, 'E', active)
   glyph(g, 11, x + w / 2, y + 17, 21, active ? white : frost)
   type(g, brace ? tr('BLOCK', '正面格擋') : tr('GUARD', '開關舉盾'), x + w / 2, y + 33, 10, active ? white : frost, 'center', 58)
-  const sub = brace
-    ? tr('E OFF · G SIDE', 'E 收盾 · G 側盾')
-    : passive
-      ? tr('G SIDE ON', 'G 側盾開')
-      : tr('G SIDE OFF', 'G 側盾關')
-  type(g, sub, x + w / 2, y + h + 9, 9.5, active ? blue : 'rgba(188,218,234,0.72)', 'center', 86)
+  if (!hidePassive) {
+    const sub = brace
+      ? tr('E OFF · G SIDE', 'E 收盾 · G 側盾')
+      : passive
+        ? tr('G SIDE ON', 'G 側盾開')
+        : tr('G SIDE OFF', 'G 側盾關')
+    type(g, sub, x + w / 2, y + h + 9, 9.5, active ? blue : 'rgba(188,218,234,0.72)', 'center', 86)
+  }
 }
 
 function roleSkillCard(g, p, zh, t = 0, reduced = false) {
@@ -528,10 +600,10 @@ function roleSkillCard(g, p, zh, t = 0, reduced = false) {
   hairBar(g, x + 6, y + h - 5, w - 12, 2.5, od ? Math.min(1, p.overdrive / 5) : 1 - cd / maxCd, od ? gold : blue, 'rgba(255,255,255,0.14)', od)
 }
 
-function altHintBadge(g, weapon, zh, t = 0, reduced = false, autoLock = true) {
+function altHintBadge(g, hasScope, zh, t = 0, reduced = false, autoLock = true) {
   if (!g.beginPath) return
-  if (weapon !== 5 && !autoLock) return
-  const pair = weapon === 5
+  if (!hasScope && !autoLock) return
+  const pair = hasScope
     ? ['SNIPE · 16×', '狙擊鏡 16×']
     : ['SOFT AIM', '按住輔助自瞄']
   const code = resolveWeaponLang(zh)
@@ -576,9 +648,18 @@ export function weapons(g, p, zh, opts, t = 0) {
   const guarded = p.guard === 3
   const hasAmmo = ws.maxAmmo > 0 && !guarded
 
-  // Contextual Liquid Glass RMB indicator (W5 16x Scope / all other weapons Hold-RMB Soft Auto-Aim)
+  const unit = isValidPlayableUnit(opts?.unit ?? p?.unit) ? (opts?.unit ?? p?.unit) : 0
+  const defSpec = resolveDefenseSpec(unit)
+  const altMask = opts?.altMask ?? p?.altMask ?? 0
+  const activeSlotIdx = Math.max(1, banks[bank]?.indexOf(pick.selected) + 1 || 1)
+  const activeUnitSpec = unit > 0 ? resolveActiveWeaponSpec(unit, bank, activeSlotIdx, altMask) : null
+  const hasScope = unit > 0
+    ? Boolean(activeUnitSpec?.scope || activeUnitSpec?.behavior === 'hitscan-sniper')
+    : pick.selected === 5
+
+  // Contextual Liquid Glass RMB indicator (W5/M2000 16x Scope / all other weapons Hold-RMB Soft Auto-Aim)
   if (!p.stow && !p.guard && !(opts?.scope?.open > 0.35)) {
-    altHintBadge(g, pick.selected, zh, t, !!opts?.reduced, opts?.autoLock !== false)
+    altHintBadge(g, hasScope, zh, t, !!opts?.reduced, opts?.autoLock !== false)
   }
 
   // Big floating Marvel Rivals / Overwatch active-weapon readout cleanly aligned above Card 1
@@ -621,13 +702,17 @@ export function weapons(g, p, zh, opts, t = 0) {
 
   // Dedicated [F] Role Skill card + [E] Shield Toggle card stacked cleanly above-right
   roleSkillCard(g, p, zh, t, !!opts?.reduced)
-  shieldCard(g, p, opts, zh)
+  shieldCard(g, p, opts, zh, Boolean(defSpec?.hidePassiveSlot))
 
   // Compact secondary-bank mini-indicator right above [R]
-  drawOffBankIndicator(g, p, bank, opts, zh)
+  drawOffBankIndicator(g, p, bank, opts, zh, unit)
 
-  // Compact [R] Dual-Mode Switcher (Bank 0 Heavy / Bank 1 光之翼 Close Combat)
+  // Compact [R] Dual-Mode Switcher (Bank 0 Heavy / Bank 1 光之翼 / Griffon / DRAGOON)
   const wol = bank === 1
+  const formSpec = unit > 0 ? resolveFormSpec(unit, bank) : null
+  const formLabel = formSpec
+    ? localizeLabel(formSpec.shortLabel || formSpec.label, code)
+    : (wol ? tr('WOL', '光之翼') : tr('HEAVY', '遠程'))
   const bx = -312, by = -66, bw = 70, bh = 48, slant = 10
   skewCard(g, bx, by, bw, bh, slant,
     wol ? 'rgba(18,128,210,0.48)' : 'rgba(8,22,36,0.48)',
@@ -635,14 +720,17 @@ export function weapons(g, p, zh, opts, t = 0) {
     wol ? 1.9 : 1.1,
     wol ? blue : null)
   keyCap(g, bx + bw / 2, by - 2, 'R', wol)
-  type(g, wol ? tr('WOL', '光之翼') : tr('HEAVY', '遠程'), bx + bw / 2, by + 22, wol ? 12 : 12.5, wol ? '#e8fbff' : white, 'center', 58, true)
+  type(g, formLabel, bx + bw / 2, by + 22, wol ? 12 : 12.5, wol ? '#e8fbff' : white, 'center', 58, true)
   for (let i = 0; i < 2; i++) {
     hairBar(g, bx + 17 + i * 20, by + bh - 8, 14, 2.5, 1, i === bank ? blue : 'rgba(255,255,255,0.22)', null, i === bank)
   }
   type(g, wol ? tr('SPD +18%', '機動 +18%') : tr('MODE', '型態'), bx + bw / 2, by + bh + 11, 10, wol ? '#9ff2ff' : frost, 'center', 66)
 
-  // 3 independent per-weapon cards for the active bank (Bank 0: [8,5,6] / Bank 1: [1,2,7])
-  for (let i = 0; i < 3; i++) slot(g, p, banks[bank], i, pick.selected, zh, t, !!opts?.reduced, opts)
+  // 3 independent per-weapon cards for the active bank
+  for (let i = 0; i < 3; i++) {
+    const unitSpec = unit > 0 ? resolveActiveWeaponSpec(unit, bank, i + 1, altMask) : null
+    slot(g, p, banks[bank], i, pick.selected, zh, t, !!opts?.reduced, opts, unitSpec)
+  }
 }
 
 // Above touch controls, leave the control strip to show the four slot icons.

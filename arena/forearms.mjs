@@ -7,31 +7,96 @@ import {sleeve} from './sleeve.mjs'
 import {enamel} from './model.mjs'
 import {localPaint,markPanels,envelope} from './panel-paint.mjs'
 import {gripShade} from './grip-shade.mjs'
-import {upgradeGeometryForWebGPU} from './tsl-helpers.mjs'
+import {isActiveWebGPU,requireTslRuntime} from './renderer-backend.mjs'
+import {bindUniformProxy,makeAdditiveNodeMat,upgradeGeometryForWebGPU} from './tsl-helpers.mjs'
 
 const region=/^(Upper arm|Elbow|Guard|Halo|Wrist|Finger [1-5]\.[1-3]|Petal|Bloom|Set|Clasp|Slide|Extension|Blade|Saber|Offset|Sash|Plume[0-3])\.([LR])$/
 const parts=['hand','rifle','rail','cuff','upper','pod0','pod1','pod2','pod3']
 
+function classifyTrioBone(name){
+  if(/^(?:Rifle|Cannon|Sword|SaberR|Staff|Twinblade)(?:Tip|Base|Point|Blade)?/.test(name))return 'rifleR'
+  if(/^(?:SaberL|Boomerang)(?:Tip|Blade)?/.test(name))return 'rifleL'
+  if(/^(?:Shield|Guard|GuardL|CarrierL|Grapple)/.test(name))return 'cuffL'
+  if(/^(?:GuardR|CarrierR)/.test(name))return 'cuffR'
+  if(/^(?:ForearmL|ElbowL)/.test(name))return 'cuffL'
+  if(/^(?:ForearmR|ElbowR)/.test(name))return 'cuffR'
+  if(/^(?:HandL|WristL|PalmFrameL|PalmSeatL|PalmaL)/.test(name))return 'handL'
+  if(/^(?:HandR|WristR|PalmFrameR|PalmSeatR|PalmaR)/.test(name))return 'handR'
+  if(/^(?:ArmL|ShoulderL)/.test(name))return 'upperL'
+  if(/^(?:ArmR|ShoulderR)/.test(name))return 'upperR'
+  const podMatch=/^Pod([0-7])(?:$|[^0-9])/.exec(name)
+  if(podMatch){
+    const podIdx=Number(podMatch[1])
+    return 'pod'+(podIdx>>1)+(podIdx%2?'R':'L')
+  }
+  return ''
+}
+
+function makePlaceholderGeo(baseGeo){
+  const g=new T.BufferGeometry()
+  const pos=new Float32Array(9)
+  const norm=new Float32Array([0,0,1,0,0,1,0,0,1])
+  const col=new Float32Array(9)
+  const fin=new Float32Array(9)
+  const cav=new Float32Array(3)
+  const si=new Uint16Array(12)
+  const sw=new Float32Array([1,0,0,0,1,0,0,0,1,0,0,0])
+  const pp=new Float32Array(12)
+  g.setAttribute('position',new T.BufferAttribute(pos,3))
+  g.setAttribute('normal',new T.BufferAttribute(norm,3))
+  g.setAttribute('color',new T.BufferAttribute(col,3))
+  g.setAttribute('finish',new T.BufferAttribute(fin,3))
+  g.setAttribute('cavity',new T.BufferAttribute(cav,1))
+  g.setAttribute('skinIndex',new T.BufferAttribute(si,4))
+  g.setAttribute('skinWeight',new T.BufferAttribute(sw,4))
+  g.setAttribute('panelPosition',new T.BufferAttribute(pp,4))
+  g.setIndex([0,1,2])
+  if(baseGeo?.userData?._wgUpgraded)upgradeGeometryForWebGPU(g)
+  return g
+}
+
 // These are index views of the real pilot's top-detail mesh. The bind and
 // skeleton still belong to the actor. No extra pose solver or animation clock.
 function sections(asset){
-  const full=asset.lod[0]
-  const tags=asset.links.map(([name])=>{
-    const part=name.match(region)
-    if(!part)return ''
-    const key=/^(Offset|Sash)$/.test(part[1])?'rail':
-      /^Plume[0-3]$/.test(part[1])?'pod'+part[1][5]:
-      /^(Set|Clasp|Slide|Extension)$/.test(part[1])?'rifle':
-      /^(Elbow|Guard|Halo)$/.test(part[1])?'cuff':
-      part[1]==='Upper arm'?'upper':'hand'
-    return key+part[2]
-  })
+  const full=asset?.lod?.[0]
+  if(!full?.index?.array||!full.getAttribute('skinIndex'))return {}
+  const links=Array.isArray(asset.links)?asset.links:[]
+  const isLegacy=links.some(([name])=>region.test(name))
+  let tags
+  if(isLegacy){
+    tags=links.map(([name])=>{
+      const part=name.match(region)
+      if(!part)return ''
+      const key=/^(Offset|Sash)$/.test(part[1])?'rail':
+        /^Plume[0-3]$/.test(part[1])?'pod'+part[1][5]:
+        /^(Set|Clasp|Slide|Extension)$/.test(part[1])?'rifle':
+        /^(Elbow|Guard|Halo)$/.test(part[1])?'cuff':
+        part[1]==='Upper arm'?'upper':'hand'
+      return key+part[2]
+    })
+  }else{
+    tags=links.map((_,i)=>{
+      let cur=i
+      const seen=new Set()
+      while(cur>=0&&cur<links.length&&!seen.has(cur)){
+        seen.add(cur)
+        const tag=classifyTrioBone(links[cur][0]||'')
+        if(tag)return tag
+        cur=links[cur][1]
+      }
+      return ''
+    })
+  }
   const skin=full.getAttribute('skinIndex').array
   const groups={}
   const ids=full.index.array
   for(let i=0;i<ids.length;i+=3){
     const id=tags[skin[4*ids[i]]]
     if(id)(groups[id]??=[]).push(ids[i],ids[i+1],ids[i+2])
+  }
+  if(!isLegacy){
+    if(!groups.cuffL&&groups.handL)groups.cuffL=groups.handL.slice()
+    if(!groups.cuffR&&groups.handR)groups.cuffR=groups.handR.slice()
   }
   const geometry={}
   for(const [id,indices] of Object.entries(groups)){
@@ -71,7 +136,33 @@ export function forearms(world,assets){
     scene.add(guard)
   }
   const panel=irises({nodes},(...args)=>{
-    const fx=layer(...args)
+    const fx=isActiveWebGPU()
+      ? (()=>{
+          const [parent,geo]=args
+          const {WebGPU,TSL}=requireTslRuntime()
+          const mat=makeAdditiveNodeMat({
+            side:WebGPU.DoubleSide,
+            blendDst:WebGPU.OneMinusSrcAlphaFactor,
+            blendDstAlpha:WebGPU.OneMinusSrcAlphaFactor
+          })
+          const uniforms={
+            tint:TSL.uniform(new WebGPU.Vector3(1,1,1)),
+            strength:TSL.uniform(0),
+            clock:TSL.uniform(0),
+            seed:TSL.uniform(0)
+          }
+          bindUniformProxy(mat,uniforms)
+          const item=new T.Mesh(geo,mat)
+          item.name='Optical layer';item.frustumCulled=false;item.visible=false
+          parent.add(item)
+          const show=(color,intensity,time=0)=>{
+            if(intensity<=.0001)return
+            item.visible=true;uniforms.strength.value=intensity
+            uniforms.tint.value.fromArray(color);uniforms.clock.value=time
+          }
+          return {item,show,uniforms}
+        })()
+      : layer(...args)
     fx.item.layers.set(0)
     fx.item.renderOrder=26
     fx.item.material.side=T.DoubleSide
@@ -164,11 +255,27 @@ export function forearms(world,assets){
     const power=quiet?0:Math.min(1.35,Math.max(activeStrength*.36,passiveMax*.28)+impactPower)
     panel(power,quiet?0:time,activeStrength>.02||passiveOnAny)
   }
-  for(const asset of assets)if(asset)geometries.set(asset,sections(asset))
+  function ensureSubset(asset){
+    if(!asset)return null
+    let subset=geometries.get(asset)
+    if(!subset){
+      subset=sections(asset)
+      geometries.set(asset,subset)
+    }
+    return subset
+  }
+  if(Array.isArray(assets)){
+    for(const asset of assets)if(asset)ensureSubset(asset)
+  }
+  const seedAsset=Array.isArray(assets)?(assets.find(Boolean)||null):null
+  const seedSubset=ensureSubset(seedAsset)||{}
+  const placeholderGeo=makePlaceholderGeo(seedAsset?.lod?.[0])
   for(const side of ['L','R']){
     const partsForSide=arms[side]={}
     for(const part of parts){
-      const mesh=new T.SkinnedMesh(geometries.get(assets[0])[part+side],paints)
+      const initGeo=seedSubset[part+side]||placeholderGeo
+      const mesh=new T.SkinnedMesh(initGeo,paints)
+      mesh.userData.hasPart=Boolean(seedSubset[part+side])
       mesh.bindMode=T.DetachedBindMode
       mesh.frustumCulled=mesh.matrixAutoUpdate=false
       mesh.visible=false
@@ -180,11 +287,13 @@ export function forearms(world,assets){
   const seats={}
   let current
   function bind(pilot){
+    const subset=ensureSubset(pilot?.asset)
+    if(!subset)return
     current=pilot
-    const subset=geometries.get(pilot.asset)
-    if(!Object.values(subset)[0]?.getAttribute('panelPosition')){
+    const subList=Object.values(subset)
+    if(subList.length&&!subList[0].getAttribute('panelPosition')){
       const attribute=localPaint(pilot.asset.lod[0],pilot.asset.links,pilot.mesh.skeleton.boneInverses)
-      for(const g of Object.values(subset)){
+      for(const g of subList){
         g.setAttribute('panelPosition',attribute)
         upgradeGeometryForWebGPU(g)
       }
@@ -196,10 +305,14 @@ export function forearms(world,assets){
         ?new T.Matrix4().compose(rest.p,rest.q,rest.s).invert():null
       for(const part of parts){
         const mesh=meshes[part]
-        mesh.geometry=subset[part+side]
-        if(mesh.geometry){
+        const partGeo=subset[part+side]
+        if(partGeo){
+          mesh.geometry=partGeo
+          mesh.userData.hasPart=true
           mesh.bind(current.mesh.skeleton,identity)
           setSortBounds(mesh)
+        }else{
+          mesh.userData.hasPart=false
         }
         mesh.visible=false
       }
@@ -228,7 +341,7 @@ export function forearms(world,assets){
   function place(side,part,frame,base,frontBrace=false,alignGuard=0){
     const passiveWeight=typeof alignGuard==='number'?alignGuard:(alignGuard?1:0)
     const mesh=arms[side][part]
-    if(!mesh.geometry||!base||Math.abs(base.matrixWorld.determinant())<1e-18)return
+    if(!mesh.userData.hasPart||!mesh.geometry||!base||Math.abs(base.matrixWorld.determinant())<1e-18)return
     mesh.matrix.multiplyMatrices(cam,frame)
     // The third-person transfer moves Set relative to its wrist and fades
     // it by scaling. In the cockpit use the seated wrist, even mid-transfer.
@@ -299,7 +412,7 @@ export function forearms(world,assets){
     scene.traverse(o=>{
       if(o?.geometry)upgradeGeometryForWebGPU(o.geometry)
       if(o===scene)return
-      if(o.isSkinnedMesh&&!o.geometry)return
+      if(o.isSkinnedMesh&&(!o.userData?.hasPart||!o.geometry||!o.skeleton))return
       if((o.isMesh||o.isPoints||o.isLine)&&(!o.geometry?.attributes?.position||o.geometry.attributes.position.count===0))return
       if(!o.visible){
         savedVis.push(o)

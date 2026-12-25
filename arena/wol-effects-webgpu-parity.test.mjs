@@ -321,7 +321,10 @@ test('model.mjs buildEnamelTSL preserves specular/ao/exhibit/paintHero/enemy par
     '0.59,0.79,0.953',         // wing cobalt clamp
     '0.205,0.053,0.036',       // helmet ruby branch
     'mat.aoNode=occlusionNode',
-    'c.b.greaterThan(c.r.mul(1.75))', // enemy crimson swap
+    'const crimsonRim=pow(max(float(1).sub(abs(dot(nViewShared,vDirShared))),0),3.2)', // enemy crimson rim fresnel (preserves canon paint)
+    'mat.userData.uStateTint=uStateTint',
+    'mat.userData.uStateEmissive=uStateEmissive',
+    'mat.userData.uCloakAlpha=uCloakAlpha',
     'mat.colorNode=exhibitBlendWeight?baseColor.mul(float(1).sub(exhibitBlendWeight)):baseColor'
   ]) {
     assert.ok(modelSrc.includes(token), `model.mjs buildEnamelTSL missing ${token}`)

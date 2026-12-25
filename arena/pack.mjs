@@ -63,6 +63,18 @@ async function rig(file,hash){
   }
   return write(fs.readFileSync(stored),'bin')
 }
+async function trioRig(file){
+  if(!fs.existsSync(file)||!fs.lstatSync(file).isFile())return null
+  const fileHash=sha(fs.readFileSync(file))
+  const id=sha('trio-v1:'+fileHash+read('bake-rig.mjs')+read('bake-motion.mjs')+read('occlusion.mjs')+read('../package-lock.json'))
+  const stored=path.join(cache,'trio-'+id+'.bin')
+  if(!fs.existsSync(stored)){
+    const tmp=stored+'.'+process.pid
+    fs.writeFileSync(tmp,await bakeRig(file,{profile:'trio',quiet:true}))
+    fs.renameSync(tmp,stored)
+  }
+  return write(fs.readFileSync(stored),'bin')
+}
 const texture=(name,hash)=>write(fs.readFileSync(check(path.join(assets,name+'.webp'),hash)),'webp')
 const {ortho,survey}=JSON.parse(read('geography.json'))
 function cityData(hash,ext){
@@ -106,7 +118,9 @@ const paths={
   ],
   rigs:[
     await rig(path.join(input,'Freedom.glb'),'eda2e16ff123b3444d6678ac7f2de3a5e286e7ce7a86d2d50f06ada64a84df76'),
-    null,null
+    await trioRig(path.join(input,'trio','destiny','model.glb')),
+    await trioRig(path.join(input,'trio','infinite-justice','model.glb')),
+    await trioRig(path.join(input,'trio','legend','model.glb'))
   ]
 }
 fs.copyFileSync("node_modules/@simplewebauthn/browser/LICENSE.md",path.join(output,"passkey-license.txt"))

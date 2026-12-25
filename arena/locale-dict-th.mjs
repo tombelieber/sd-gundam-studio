@@ -847,5 +847,19 @@ export const TH_DICT = {
   'This in-app browser could not start 3D graphics.': 'เบราว์เซอร์ในแอปนี้ไม่สามารถเริ่มกราฟิก 3D ได้',
   'Tap ••• or Share → Open in Safari, or copy the link below.': 'แตะ ••• หรือแชร์ → เปิดใน Safari หรือคัดลอกลิงก์ด้านล่าง',
   'Tap Open in Chrome below, or copy the link to open in Chrome.': 'แตะเปิดใน Chrome ด้านล่าง หรือคัดลอกลิงก์เพื่อเปิดใน Chrome',
-  'Open this page in Safari or Chrome for full 3D support.': 'เปิดหน้านี้ใน Safari หรือ Chrome เพื่อรองรับกราฟิก 3D เต็มรูปแบบ'
+  'Open this page in Safari or Chrome for full 3D support.': 'เปิดหน้านี้ใน Safari หรือ Chrome เพื่อรองรับกราฟิก 3D เต็มรูปแบบ',
+  'Destiny': 'เดสทินี',
+  'Infinite Justice': 'อินฟินิท จัสติส',
+  'Legend': 'เลเจนด์',
+  'Mobile suits': 'เลือกหุ่นรบ',
+  'Switch mobile suit': 'สลับหุ่นรบ',
+  'Switched mobile suit': 'สลับหุ่นรบแล้ว',
+  'Switched mobile suit (≤15% Ult retained)': 'สลับหุ่นรบแล้ว (คงอัลติ ≤15%)',
+  '≤15% Ult retained': 'คงอัลติ ≤15%',
+  'Instant swap': 'สลับทันที',
+  'WARNING // MAP CANNON': 'คำเตือน // ปืนใหญ่แผนที่',
+  'EX INCOMING': 'ศัตรูใช้อัลติ!',
+  'CLASH!': 'ปะทะดาบ!',
+  'ETERNAL PAIR': 'คู่หูอีเทอร์นัล',
+  'ZAFT ACE': 'เอซ ZAFT'
 }

@@ -22,7 +22,9 @@ import {releaseSharedRoadPrimitives} from './road-vehicle-layout.mjs'
 export {PilotAccounts} from './auth-accounts.mjs'
 import {canJoin, chooseSeat, isPvp, isFlight, isClash, isPublicRoom, isRelay, validRoom} from './network-admission.mjs'
 import {DurableObject} from 'cloudflare:workers'
-import {createMatch, join, leave, setPilotLag, step} from './sim.mjs'
+import {applyUnitSwap, createMatch, evaluateTeamUps, join, leave, setPilotLag, step} from './sim.mjs'
+import {assignBotUnits} from './bots.mjs'
+import {isValidPlayableUnit} from './unit-kit-resolver.mjs'
 import {createLagComp, evictPilot, recordPilot, recordWorld, setPilotRtt} from './lag-comp.mjs'
 import {
   BINARY_CMD_BYTES, BINARY_CMD_EX_BYTES, EMOTE_DURATION_MS, arenaTick, clampPing, controls,
@@ -724,7 +726,7 @@ class MatchRoom {
     socket.addEventListener('message', event => this.message(session, event.data))
     socket.addEventListener('close', event => this.drop(session, '', {closeCode: event?.code, wasClean: event?.wasClean}))
     socket.addEventListener('error', () => this.drop(session, 'Connection lost'))
-    if (initial) this.admit(session, initial.role, now, true)
+    if (initial) this.admit(session, initial.role, now, true, initial.unit ?? 0)
     return new Response(null, {status: 101, webSocket: client})
   }
 
@@ -887,7 +889,29 @@ class MatchRoom {
     if (session.id === -1) {
       const hello = parseHello(value)
       if (!hello || this.openWorld) return this.reject(session, outdatedReason)
-      return this.admit(session, hello.role, now, false)
+      return this.admit(session, hello.role, now, false, hello.unit ?? 0)
+    }
+    // Mid-match unit swap: ['swapUnit', nextUnit]
+    if (Array.isArray(value) && value.length === 2 && value[0] === 'swapUnit') {
+      if (!this.consumeControl(session, now)) return
+      const nextUnit = value[1]
+      if (!isValidPlayableUnit(nextUnit) || !this.state) return
+      const player = this.state.players[session.id]
+      if (!player || player.vacant) return
+      const instant = (this.flight && !isPvp(this.name)) || player.hp <= 0
+      if (instant) {
+        applyUnitSwap(this.state, player, nextUnit)
+        this.state.teamUps = evaluateTeamUps(
+          this.state.players.filter(p => p && !p.vacant),
+          { isFfa: Boolean(this.state.pvp) }
+        )
+        this.send(session, JSON.stringify(['unitSwapped', nextUnit, Math.round(player.sp ?? 0)]))
+      } else {
+        player.pendingUnit = nextUnit
+        this.send(session, JSON.stringify(['unitSwapQueued', nextUnit]))
+      }
+      this.rosterDirty = true
+      return
     }
     // Client-requested full open-world resync after sequence gap.
     if (Array.isArray(value) && value.length === 1 && value[0] === 'resync' && this.interest && session.view) {
@@ -1056,11 +1080,12 @@ class MatchRoom {
     if (!command || !session.controls.receive(command, now)) this.drop(session, 'Invalid command')
   }
 
-  admit(session, role, now, fast) {
+  admit(session, role, now, fast, unit = 0) {
     if (this.sessions.get(session.socket) !== session || session.id !== -1) return
     const {pilot} = session
     if (pilot.expiresAt <= now) return this.drop(session, 'Sign in again')
     if (![0,1,2].includes(role)) return this.reject(session, 'Invalid role')
+    const validUnit = isValidPlayableUnit(unit) ? unit : 0
     // A reservation can straddle the time or score cutoff. Exclude its
     // own hold when rechecking capacity.
     if (!canJoin(this.name, this.state, this.sessions.size - 1, this.hardCap)) return this.reject(session, lateReason)
@@ -1069,6 +1094,7 @@ class MatchRoom {
       const mode = this.flight ? (isPvp(this.name) ? 'pvp' : 'shared-flight')
         : isClash(this.name) ? 'clash' : isRelay(this.name) ? 'relay' : undefined
       this.state = createMatch(mode, Math.random(), this.hardCap)
+      if (!this.flight) assignBotUnits(this.state)
       this.state.lagComp = createLagComp({
         maxSlots: Math.max(16, this.hardCap),
         capacity: 64,
@@ -1106,7 +1132,7 @@ class MatchRoom {
       id = chooseSeat(this.state.players, role)
     }
     if (id < 0 || id >= this.slots.length) return this.reject(session, 'Room full')
-    join(this.state, id, role, pilot.name)
+    join(this.state, id, role, pilot.name, validUnit)
     if (saved) {
       const p = this.state.players[id]
       if (Number.isFinite(saved.x)) p.x = saved.x

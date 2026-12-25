@@ -163,38 +163,50 @@ function distantProxies(scene,asset){
     const {TSL,WebGPU}=rt
     upgradeGeometryForWebGPU(geo)
     mat=disableAutoInstanceColor(new WebGPU.MeshLambertNodeMaterial({vertexColors:false,emissive:0x0a101a}))
+    let icNode=TSL.vec3(1,1,1)
     mat.colorNode=TSL.Fn((builder)=>{
       const c=TSL.attribute('color','vec3')
       const obj=builder.object
-      let ic=TSL.vec3(1,1,1)
       if(obj?.instanceColor){
         const _cst=obj.userData._wgInstColorStorage||(obj.userData._wgInstColorStorage=new WebGPU.StorageBufferAttribute(obj.instanceColor.array,1))
         const cb=TSL.storage(_cst,'float',Math.max(obj.instanceColor.count*3,3)).toReadOnly()
         const bi=TSL.instanceIndex.mul(3)
-        ic=TSL.vec3(cb.element(bi),cb.element(bi.add(1)),cb.element(bi.add(2))).toVarying('vFormInstCol')
+        icNode=TSL.vec3(cb.element(bi),cb.element(bi.add(1)),cb.element(bi.add(2))).toVarying('vFormInstCol')
       }
-      const swap=ic.b.lessThan(0.5).and(c.b.greaterThan(c.r.mul(1.75))).and(c.b.greaterThan(c.g.mul(1.23))).and(c.b.greaterThan(0.23))
-      const gc=TSL.select(swap,TSL.vec3(c.b,c.r.mul(0.85),c.g.mul(0.65)),c)
-      return TSL.pow(TSL.max(TSL.vec3(0.0),gc),TSL.vec3(2.18))
+      return TSL.pow(TSL.max(TSL.vec3(0.0),c),TSL.vec3(2.18))
+    })()
+    const nView=TSL.normalize(TSL.normalView)
+    const vDir=TSL.normalize(TSL.positionView.negate())
+    const crimsonRim=TSL.pow(TSL.max(TSL.float(1).sub(TSL.abs(TSL.dot(nView,vDir))),TSL.float(0)),TSL.float(3.2))
+    mat.emissiveNode=TSL.Fn(()=>{
+      const isEnemy=TSL.select(icNode.b.lessThan(0.5),TSL.float(1),TSL.float(0))
+      return TSL.vec3(0.04,0.06,0.10).add(TSL.vec3(1.15,0.14,0.16).mul(crimsonRim.mul(isEnemy)))
     })()
   }else{
     mat=new T.MeshLambertMaterial({vertexColors:true,emissive:0x0a101a})
-    mat.customProgramCacheKey=()=>'gundam-silhouette'
+    mat.customProgramCacheKey=()=>'gundam-silhouette-rim'
     mat.onBeforeCompile=shader=>{
-      shader.vertexShader=shader.vertexShader.replace('#include <color_vertex>',`
+      shader.vertexShader='varying float vFormEnemy; varying vec3 vFormViewPos;\n'+shader.vertexShader
+        .replace('#include <color_vertex>',`
         #if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA ) || defined( USE_INSTANCING_COLOR ) || defined( USE_BATCHING_COLOR )
           vColor = vec4( 1.0 );
         #endif
+        vFormEnemy = 0.0;
+        #ifdef USE_INSTANCING_COLOR
+          if ( instanceColor.b < 0.5 ) vFormEnemy = 1.0;
+        #endif
         #ifdef USE_COLOR
-          vec3 gc = color.rgb;
-          #ifdef USE_INSTANCING_COLOR
-            if ( instanceColor.b < 0.5 && gc.b > gc.r * 1.75 && gc.b > gc.g * 1.23 && gc.b > 0.23 ) {
-              gc = vec3( gc.b, gc.r * 0.85, gc.g * 0.65 );
-            }
-          #endif
-          vColor.rgb = pow( max( vec3( 0.0 ), gc ), vec3( 2.18 ) );
+          vColor.rgb = pow( max( vec3( 0.0 ), color.rgb ), vec3( 2.18 ) );
         #endif
       `)
+        .replace('#include <project_vertex>',`#include <project_vertex>
+          vFormViewPos = -mvPosition.xyz;`)
+      shader.fragmentShader='varying float vFormEnemy; varying vec3 vFormViewPos;\n'+shader.fragmentShader
+        .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+          if ( vFormEnemy > 0.5 ) {
+            float cRim = pow( max( 1.0 - abs( dot( normalize( normal ), normalize( vFormViewPos ) ) ), 0.0 ), 3.2 );
+            totalEmissiveRadiance += vec3( 1.15, 0.14, 0.16 ) * cRim;
+          }`)
     }
   }
   const mesh=new T.InstancedMesh(geo,mat,PROXY_CAP)
@@ -372,7 +384,33 @@ export function formation(scene,assets,options=null){
   const coarseMobile=!!options?.coarseMobile
   const pool=[]
   const bySeat=new Map()
-  const proxies=distantProxies(scene,assets?.[0])
+  const firstAsset=()=>assets?.[0]||assets?.find?.(Boolean)||null
+  const proxyByUnit=new Map()
+  const ensureProxy=unitId=>{
+    const asset=assets?.[unitId]
+    const targetAsset=asset||firstAsset()
+    if(!targetAsset)return null
+    const key=asset?unitId:assets.indexOf(targetAsset)
+    let px=proxyByUnit.get(key)
+    if(!px){
+      px=distantProxies(scene,targetAsset)
+      proxyByUnit.set(key,px)
+    }
+    return px
+  }
+  const primarySeed=firstAsset()
+  if(primarySeed)ensureProxy(Math.max(0,assets.indexOf(primarySeed)))
+  const proxies={
+    begin(){for(const px of proxyByUnit.values())px.begin()},
+    push(p,enemy){
+      const unitId=p.unit??0
+      if(!assets?.[unitId])options?.ensureUnit?.(unitId)
+      ensureProxy(unitId)?.push(p,enemy)
+    },
+    end(){for(const px of proxyByUnit.values())px.end()},
+    clear(){for(const px of proxyByUnit.values())px.clear()},
+    dispose(){for(const px of proxyByUnit.values())px.dispose();proxyByUnit.clear()}
+  }
   let quality=2
   const view=new T.Frustum(),matrix=new T.Matrix4(),ball=new T.Sphere(new T.Vector3(),5),ndc=new T.Vector3()
   const candidates=[]
@@ -628,18 +666,23 @@ export function formation(scene,assets,options=null){
         proxies.push(p,enemy)
         continue
       }
-      const asset=assets[p.role]||assets[0]
+      const unitId=p.unit??0
+      if(!assets?.[unitId])options?.ensureUnit?.(unitId)
+      const asset=assets?.[unitId]||firstAsset()
+      if(!asset){proxies.push(p,enemy);continue}
       const m=acquireRig(p.id,asset,enemy,budget)
       if(!m){
         proxies.push(p,enemy)
         continue
       }
-      let minLod=0
+      let minLod=(!hero&&!menu)?1:0
       if(coarseMobile&&!hero&&!menu){
         const wantLod=selectSuitLod({menu,hero,quality,distance,fov,coarseMobile})
         if(wantLod<=1){
           if(mobileHighLodUsed<mobileHighLodCap)mobileHighLodUsed++
           else minLod=2
+        }else{
+          minLod=2
         }
       }else if(massiveCrowd&&!hero){
         if(desktopLod1Used<3)desktopLod1Used++
@@ -661,21 +704,25 @@ export function formation(scene,assets,options=null){
     proxies.end()
   }
   function prepare(){
+    const primary=firstAsset()
     const extraAssets=!coarseMobile?assets.slice(1).filter(Boolean):[]
     const primaryPairs=Math.max(1,5-extraAssets.length)
     for(let i=0;i<primaryPairs;i++){
-      const m=pilot(assets[0],false,coarseMobile)
+      if(!primary)break
+      const m=pilot(primary,false,coarseMobile)
       m.root.visible=false
       scene.add(m.root)
       pool.push(m)
     }
     for(let i=0;i<primaryPairs;i++){
-      const m=pilot(assets[0],true,coarseMobile)
+      if(!primary)break
+      const m=pilot(primary,true,coarseMobile)
       m.root.visible=false
       scene.add(m.root)
       pool.push(m)
     }
     for(let a=0;a<extraAssets.length;a++){
+      if(extraAssets[a]===primary)continue
       for(const enemy of [false,true]){
         const m=pilot(extraAssets[a],enemy,coarseMobile)
         m.root.visible=false
@@ -683,24 +730,25 @@ export function formation(scene,assets,options=null){
         pool.push(m)
       }
     }
-    coatLights(pool[0].mat,scene.userData.armamentLights)
-    return pool[0]
+    if(pool[0])coatLights(pool[0].mat,scene.userData.armamentLights)
+    return pool[0]||null
   }
   let flightRigsPrewarmed=false
   function prewarmFlightRigs(targetAllyCount=10,targetEnemyCount=0){
-    if(flightRigsPrewarmed||coarseMobile||!assets?.[0])return []
+    const primary=firstAsset()
+    if(flightRigsPrewarmed||coarseMobile||!primary)return []
     flightRigsPrewarmed=true
     const maxBudget=RIG_BUDGET[2]??24
     let curAlly=0,curEnemy=0
     for(let i=0;i<pool.length;i++){
-      if(pool[i].asset===assets[0]){
+      if(pool[i].asset===primary){
         if(pool[i].enemy===false)curAlly++
         else curEnemy++
       }
     }
     const created=[]
     while(curAlly<targetAllyCount&&pool.length<maxBudget){
-      const m=pilot(assets[0],false,coarseMobile)
+      const m=pilot(primary,false,coarseMobile)
       m.root.visible=false
       scene.add(m.root)
       pool.push(m)
@@ -708,7 +756,7 @@ export function formation(scene,assets,options=null){
       curAlly++
     }
     while(curEnemy<targetEnemyCount&&pool.length<maxBudget){
-      const m=pilot(assets[0],true,coarseMobile)
+      const m=pilot(primary,true,coarseMobile)
       m.root.visible=false
       scene.add(m.root)
       pool.push(m)

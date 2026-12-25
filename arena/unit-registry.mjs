@@ -1,6 +1,7 @@
-// Open pluggable capability registries for Multi-Unit Arena (Contract v1).
-// New weapon behaviors, form triggers, defense systems, and EX categories can
-// be registered at runtime without editing core modules.
+// Open pluggable capability registries for Multi-Unit Arena (Contract v1.1).
+// New weapon behaviors, form triggers, defense systems, EX categories,
+// team-up synergies, and buff tags can be registered at runtime without
+// editing core modules.
 
 function createRegistry(domain, builtins) {
   const entries = new Map()
@@ -251,11 +252,11 @@ const BUILTIN_EX = {
   'group-barrage': {
     targeting: 'multi',
     inPlaceDefault: true,
-    defaultFastDuration: 3.6,
+    defaultFastDuration: 3.5,
     fastDurationRange: Object.freeze([3.0, 4.0]),
     defaultFullDuration: 12.0,
     fullDurationRange: Object.freeze([8.0, 15.0]),
-    defaultChargeCost: 1850,
+    defaultChargeCost: 1650,
     description: 'Multi-target full-burst or all-range remote swarm barrage EX.'
   },
   'map-cannon': {
@@ -264,16 +265,29 @@ const BUILTIN_EX = {
     defaultFastDuration: 3.2,
     fastDurationRange: Object.freeze([3.0, 4.0]),
     defaultFullDuration: 10.0,
-    fullDurationRange: Object.freeze([8.0, 15.0]),
-    defaultChargeCost: 1950,
+    fullDurationRange: Object.freeze([6.0, 15.0]),
+    defaultChargeCost: 1800,
     description: 'High-output piercing corridor beam or wide-area map weapon EX.'
   }
+}
+
+const BUILTIN_BUFF_TAGS = {
+  'boost-regen': { stat: 'boostRegenMult', op: 'mult', description: 'Boost thruster recovery multiplier.' },
+  'lock-range': { stat: 'lockRangeMult', op: 'mult', description: 'Target lock range multiplier.' },
+  'shield-break': { stat: 'shieldBreakMult', op: 'mult', description: 'Shield damage multiplier.' },
+  'cooldown-regen': { stat: 'cooldownRegenMult', op: 'mult', description: 'Weapon cooldown recovery multiplier.' },
+  'armor-dr': { stat: 'damageTakenMult', op: 'mult', description: 'Incoming damage multiplier.' },
+  'ammo-cap': { stat: 'maxAmmoMult', op: 'mult', description: 'Magazine capacity multiplier.' },
+  'ult-charge': { stat: 'ultChargeMult', op: 'mult', description: 'Ultimate charge rate multiplier.' },
+  'power-mult': { stat: 'powerMult', op: 'mult', description: 'Weapon output damage multiplier.' }
 }
 
 export const WeaponRegistry = createRegistry('WeaponRegistry', BUILTIN_WEAPONS)
 export const FormRegistry = createRegistry('FormRegistry', BUILTIN_FORMS)
 export const DefenseRegistry = createRegistry('DefenseRegistry', BUILTIN_DEFENSES)
 export const ExRegistry = createRegistry('ExRegistry', BUILTIN_EX)
+export const TeamUpRegistry = createRegistry('TeamUpRegistry', {})
+export const BuffTagRegistry = createRegistry('BuffTagRegistry', BUILTIN_BUFF_TAGS)
 
 export const registerWeapon = (id, descriptor, opts) => WeaponRegistry.register(id, descriptor, opts)
 export const getWeapon = id => WeaponRegistry.get(id)
@@ -295,7 +309,112 @@ export const getEx = id => ExRegistry.get(id)
 export const hasEx = id => ExRegistry.has(id)
 export const listEx = () => ExRegistry.list()
 
+export const registerTeamUp = (id, descriptor, opts) => TeamUpRegistry.register(id, descriptor, opts)
+export const getTeamUp = id => TeamUpRegistry.get(id)
+export const hasTeamUp = id => TeamUpRegistry.has(id)
+export const listTeamUps = () => TeamUpRegistry.list()
+
+export const registerBuffTag = (id, descriptor, opts) => BuffTagRegistry.register(id, descriptor, opts)
+export const getBuffTag = id => BuffTagRegistry.get(id)
+export const hasBuffTag = id => BuffTagRegistry.has(id)
+export const listBuffTags = () => BuffTagRegistry.list()
+
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+
+function isValidLabel(value) {
+  if (typeof value === 'string' && value.trim()) return true
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value) && typeof value.en === 'string' && value.en.trim())
+}
+
+function validateWeaponTraits(obj, label, errors) {
+  if (obj.downValue !== undefined && (!Number.isFinite(obj.downValue) || obj.downValue < 0)) {
+    errors.push(`${label}.downValue must be a finite number >= 0`)
+  }
+  if (obj.staggerSec !== undefined && (!Number.isFinite(obj.staggerSec) || obj.staggerSec < 0)) {
+    errors.push(`${label}.staggerSec must be a finite number >= 0`)
+  }
+  if (obj.shieldBreakMult !== undefined && (!Number.isFinite(obj.shieldBreakMult) || obj.shieldBreakMult <= 0)) {
+    errors.push(`${label}.shieldBreakMult must be a finite number > 0`)
+  }
+  if (obj.knockback !== undefined && !Number.isFinite(obj.knockback)) {
+    errors.push(`${label}.knockback must be a finite number`)
+  }
+  if (obj.splashRadius !== undefined && (!Number.isFinite(obj.splashRadius) || obj.splashRadius < 0)) {
+    errors.push(`${label}.splashRadius must be a finite number >= 0`)
+  }
+  if (obj.destructPower !== undefined && (!Number.isFinite(obj.destructPower) || obj.destructPower < 0)) {
+    errors.push(`${label}.destructPower must be a finite number >= 0`)
+  }
+  if (obj.scope !== undefined && typeof obj.scope !== 'boolean') {
+    errors.push(`${label}.scope must be a boolean`)
+  }
+  if (obj.podCount !== undefined && (!Number.isInteger(obj.podCount) || obj.podCount < 0)) {
+    errors.push(`${label}.podCount must be a non-negative integer`)
+  }
+  if (obj.glyphId !== undefined && (typeof obj.glyphId !== 'string' || !obj.glyphId.trim())) {
+    errors.push(`${label}.glyphId must be a non-empty string`)
+  }
+  if (obj.label !== undefined && !isValidLabel(obj.label)) {
+    errors.push(`${label}.label must be a non-empty string or object with non-empty en`)
+  }
+  if (obj.shortLabel !== undefined && !isValidLabel(obj.shortLabel)) {
+    errors.push(`${label}.shortLabel must be a non-empty string or object with non-empty en`)
+  }
+  if (obj.comboSteps !== undefined) {
+    if (!Array.isArray(obj.comboSteps) || obj.comboSteps.length === 0) {
+      errors.push(`${label}.comboSteps must be a non-empty array`)
+    } else {
+      for (let i = 0; i < obj.comboSteps.length; i++) {
+        const step = obj.comboSteps[i]
+        const sLabel = `${label}.comboSteps[${i}]`
+        if (!step || typeof step !== 'object' || Array.isArray(step)) {
+          errors.push(`${sLabel} must be an object`)
+          continue
+        }
+        if (step.power !== undefined && (!Number.isFinite(step.power) || step.power <= 0)) {
+          errors.push(`${sLabel}.power must be a finite number > 0`)
+        }
+        if (step.downValue !== undefined && (!Number.isFinite(step.downValue) || step.downValue < 0)) {
+          errors.push(`${sLabel}.downValue must be a finite number >= 0`)
+        }
+        if (step.staggerSec !== undefined && (!Number.isFinite(step.staggerSec) || step.staggerSec < 0)) {
+          errors.push(`${sLabel}.staggerSec must be a finite number >= 0`)
+        }
+        if (step.knockback !== undefined && !Number.isFinite(step.knockback)) {
+          errors.push(`${sLabel}.knockback must be a finite number`)
+        }
+      }
+    }
+  }
+  if (obj.dashHeavy !== undefined) {
+    if (!obj.dashHeavy || typeof obj.dashHeavy !== 'object' || Array.isArray(obj.dashHeavy)) {
+      errors.push(`${label}.dashHeavy must be an object`)
+    } else {
+      if (obj.dashHeavy.power !== undefined && (!Number.isFinite(obj.dashHeavy.power) || obj.dashHeavy.power <= 0)) {
+        errors.push(`${label}.dashHeavy.power must be a finite number > 0`)
+      }
+      if (obj.dashHeavy.downValue !== undefined && (!Number.isFinite(obj.dashHeavy.downValue) || obj.dashHeavy.downValue < 0)) {
+        errors.push(`${label}.dashHeavy.downValue must be a finite number >= 0`)
+      }
+      if (obj.dashHeavy.cooldown !== undefined && (!Number.isFinite(obj.dashHeavy.cooldown) || obj.dashHeavy.cooldown < 0)) {
+        errors.push(`${label}.dashHeavy.cooldown must be a finite number >= 0`)
+      }
+    }
+  }
+  if (obj.altMode !== undefined) {
+    if (!obj.altMode || typeof obj.altMode !== 'object' || Array.isArray(obj.altMode)) {
+      errors.push(`${label}.altMode must be an object`)
+    } else {
+      if (typeof obj.altMode.id !== 'string' || !obj.altMode.id.trim()) {
+        errors.push(`${label}.altMode.id must be a non-empty string`)
+      }
+      if (obj.altMode.behavior !== undefined && !WeaponRegistry.has(obj.altMode.behavior)) {
+        errors.push(`${label}.altMode.behavior "${obj.altMode.behavior}" is not registered in WeaponRegistry`)
+      }
+      validateWeaponTraits(obj.altMode, `${label}.altMode`, errors)
+    }
+  }
+}
 
 /**
  * Resolve the active Ultimate/EX for a unit in a given form:
@@ -333,7 +452,7 @@ export function resolveUnitUlt(spec, formId, opts = {}) {
 }
 
 /**
- * Validate a declarative UnitManifest against Contract v1 and the 4 live
+ * Validate a declarative UnitManifest against Contract v1.1 and the live
  * pluggable registries (so newly registered future capabilities pass with
  * zero edits to this validator).
  */
@@ -360,6 +479,27 @@ export function validateUnitSpec(spec) {
   }
   if (!spec.name || typeof spec.name !== 'object' || typeof spec.name.en !== 'string' || !spec.name.en.trim()) {
     errors.push('name.en must be a non-empty string')
+  }
+
+  if (spec.entityRole !== undefined && (typeof spec.entityRole !== 'string' || !spec.entityRole.trim())) {
+    errors.push('entityRole must be a non-empty string')
+  }
+  if (spec.synergyTags !== undefined) {
+    if (!Array.isArray(spec.synergyTags) || !spec.synergyTags.every(t => typeof t === 'string' && t.trim())) {
+      errors.push('synergyTags must be an array of non-empty strings')
+    }
+  }
+  if (spec.lodPolicy !== undefined) {
+    const lp = spec.lodPolicy
+    if (!lp || typeof lp !== 'object' || Array.isArray(lp)) {
+      errors.push('lodPolicy must be an object')
+    } else {
+      for (const k of ['heroMinLod', 'desktopRivalMinLod', 'mobileRivalMinLod']) {
+        if (lp[k] !== undefined && (!Number.isInteger(lp[k]) || lp[k] < 0)) {
+          errors.push(`lodPolicy.${k} must be a non-negative integer`)
+        }
+      }
+    }
   }
 
   // Chassis validation
@@ -511,6 +651,7 @@ export function validateUnitSpec(spec) {
           if (typeof bank.ammoMode !== 'string' || !bank.ammoMode.trim()) {
             errors.push(`${bLabel}.ammoMode must be a non-empty string`)
           }
+          validateWeaponTraits(bank, bLabel, errors)
         }
       }
     }

@@ -847,5 +847,19 @@ export const KO_DICT = {
   'This in-app browser could not start 3D graphics.': '이 인앱 브라우저에서는 3D 그래픽을 시작할 수 없습니다.',
   'Tap ••• or Share → Open in Safari, or copy the link below.': '••• 또는 공유 → Safari로 열거나 아래 링크를 복사하세요.',
   'Tap Open in Chrome below, or copy the link to open in Chrome.': '아래의 Chrome에서 열기를 누르거나 링크를 복사해 Chrome에서 여세요.',
-  'Open this page in Safari or Chrome for full 3D support.': '완전한 3D 지원을 위해 Safari 또는 Chrome에서 이 페이지를 열어주세요.'
+  'Open this page in Safari or Chrome for full 3D support.': '완전한 3D 지원을 위해 Safari 또는 Chrome에서 이 페이지를 열어주세요.',
+  'Destiny': '데스티니',
+  'Infinite Justice': '인피니트 저스티스',
+  'Legend': '레전드',
+  'Mobile suits': '기체 선택',
+  'Switch mobile suit': '기체 교체',
+  'Switched mobile suit': '기체를 교체했습니다',
+  'Switched mobile suit (≤15% Ult retained)': '기체 교체 (궁극기 ≤15% 유지)',
+  '≤15% Ult retained': '궁극기 ≤15% 유지',
+  'Instant swap': '즉시 교체',
+  'WARNING // MAP CANNON': '경고 // 맵 병기 조사',
+  'EX INCOMING': '적 필살기 경고',
+  'CLASH!': '칼날 충돌!',
+  'ETERNAL PAIR': '이터널 페어',
+  'ZAFT ACE': '자프트 에이스'
 }

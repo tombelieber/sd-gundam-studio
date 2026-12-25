@@ -10,6 +10,13 @@ import {
 import {pingTone, formatPing, pingBars} from './country-flag.mjs'
 import {isZhLocale, normalizeLocale} from './locale.mjs'
 import {translate} from './locale-translate.mjs'
+import {isValidPlayableUnit, resolveUnitChassis} from './unit-kit-resolver.mjs'
+
+const UNIT_SHORT_TAGS = ['SF', 'DES', 'IJ', 'LEG']
+function unitBadgeTag(unitId) {
+  const uid = isValidPlayableUnit(unitId) ? unitId : 0
+  return resolveUnitChassis(uid)?.shortTag || UNIT_SHORT_TAGS[uid] || 'SF'
+}
 
 const stats = ['kills', 'deaths', 'assists', 'damage', 'healing']
 const teamStatKeys = ['pilot', 'k', 'd', 'a', 'dmg', 'heal', 'ping']
@@ -368,6 +375,21 @@ function appendFlagSpan(parent, cls = 'flag') {
   return flag
 }
 
+function appendUnitBadge(parent) {
+  const badge = append(parent, 'span', 'unit-badge', 'SF')
+  badge.dataset.unit = '0'
+  badge.setAttribute('aria-label', 'SF')
+  return badge
+}
+
+function updateUnitBadge(node, unitId) {
+  const uid = isValidPlayableUnit(unitId) ? unitId : 0
+  const tag = unitBadgeTag(uid)
+  if (node.dataset.unit !== String(uid)) node.dataset.unit = String(uid)
+  write(node, tag)
+  node.setAttribute('aria-label', tag)
+}
+
 function updateFlagSpan(node, region, botClass = 'stand-flag-bot') {
   write(node, region.flag || '')
   if (region.title) {
@@ -421,6 +443,11 @@ function buildPilotDetail({
   player, isMe, distant, dist, alt, pingMs, region, copy, modeKind, isAce = false, isMvp = false, dead = false, zh = false
 }) {
   const roleIndex = Number.isInteger(player.role) && player.role >= 0 && player.role < copy.roles.length ? player.role : 0
+  const unitId = isValidPlayableUnit(player.unit) ? player.unit : 0
+  const chassis = resolveUnitChassis(unitId)
+  const unitName = chassis?.name
+    ? translate(chassis.name.en || copy.suitName, chassis.name['zh-HK'] || copy.suitName, zh ? 'zh-HK' : 'en')
+    : (player.suit || copy.suitName)
   const name = player.name || copy.pilotFallback + ' #' + (player.id + 1)
   const tone = pingTone(pingMs, !!player.bot)
   const respawnSecs = dead && Number.isFinite(player.respawn) && player.respawn > 0 ? Math.ceil(player.respawn) : 0
@@ -436,9 +463,11 @@ function buildPilotDetail({
     name,
     isMe,
     isBot: !!player.bot,
+    unit: unitId,
+    unitTag: unitBadgeTag(unitId),
     roleIndex,
     roleName: copy.roles[roleIndex],
-    suitName: player.suit || copy.suitName,
+    suitName: player.suit || unitName,
     country: region.code || '',
     flag: region.flag || '',
     regionLabel,
@@ -797,6 +826,7 @@ function teamRow(body, copy, lang, interaction) {
   const {badge, role} = appendRoleBadge(pilot)
   const flag = appendFlagSpan(pilot)
   const name = append(pilot, 'bdi', 'name')
+  const unitBadge = appendUnitBadge(pilot)
   const tag = append(pilot, 'span', 'tag')
   const stateTag = append(pilot, 'span', 'tag')
   const statClasses = ['stat-k', 'stat-d', 'stat-a', 'stat-dmg', 'stat-heal']
@@ -830,6 +860,7 @@ function teamRow(body, copy, lang, interaction) {
       }
       const region = resolvePlayerRegion(player, state, room, mine, lang)
       updateFlagSpan(flag, region)
+      updateUnitBadge(unitBadge, player.unit)
       write(name, player.name || copy.pilotFallback + ' #' + (player.id + 1))
       write(tag, mine ? copy.you : player.bot ? 'AI' : '')
       tag.classList.toggle('stand-tag-you', mine)
@@ -981,6 +1012,7 @@ function createRoomRow(pvp, copy, zh, interaction) {
   const {badge, role} = appendRoleBadge(pilot)
   const flagSpan = appendFlagSpan(pilot)
   const nameEl = append(pilot, 'bdi', 'name')
+  const unitBadge = appendUnitBadge(pilot)
   const primaryTag = append(pilot, 'span', 'tag')
   const secondaryTag = pvp ? append(pilot, 'span', 'tag') : null
 
@@ -1026,6 +1058,7 @@ function createRoomRow(pvp, copy, zh, interaction) {
         role.setAttribute('aria-label', role.title)
       }
       updateFlagSpan(flagSpan, {code: country, flag, title: regionTitle, isBot: !!player.bot})
+      updateUnitBadge(unitBadge, player.unit)
       write(nameEl, player.name || copy.pilotFallback + ' #' + (player.id + 1))
 
       if (isMe) {

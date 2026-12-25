@@ -259,6 +259,8 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
   let pendingLookPort = null
   let flightWaiters = new Map()
   let nextFlightId = 1
+  let unitWaiters = new Map()
+  let nextUnitReqId = 1
   let lastHidden = Boolean(globalThis.document?.hidden)
   let anglesYaw = 0
   let anglesZoom = 1
@@ -507,6 +509,14 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
         }
         break
       }
+      case MSG.UNIT_READY: {
+        const resolver = unitWaiters.get(msg.id)
+        if (resolver) {
+          unitWaiters.delete(msg.id)
+          resolver(Boolean(msg.ok))
+        }
+        break
+      }
       case MSG.ERROR:
         if (msg.code === 'WEBGPU_ERROR' && msg.gpuError) {
           const ge = msg.gpuError
@@ -553,6 +563,7 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     type: MSG.INIT,
     canvas: offscreen,
     paths,
+    unit: Number.isInteger(options.unit) ? options.unit : 0,
     width: Math.max(1, globalThis.innerWidth || 1280),
     height: Math.max(1, globalThis.innerHeight || 720),
     dpr: globalThis.devicePixelRatio || 1,
@@ -815,6 +826,15 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     sendAction('visibility', { hidden: h })
   }
 
+  function ensureUnit(unitId) {
+    if (disposed) return Promise.resolve(false)
+    const id = nextUnitReqId++
+    return new Promise(resolve => {
+      unitWaiters.set(id, resolve)
+      sendAction('ensureUnit', { reqId: id, unitId: Number.isInteger(unitId) ? unitId : 0 })
+    })
+  }
+
   function dispose() {
     if (disposed) return
     disposed = true
@@ -822,6 +842,8 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     clearTimeout(bootTimer)
     for (const resolve of flightWaiters.values()) resolve()
     flightWaiters.clear()
+    for (const resolve of unitWaiters.values()) resolve(false)
+    unitWaiters.clear()
     try { worker.postMessage({ type: MSG.DISPOSE }) } catch {}
     try { worker.terminate() } catch {}
   }
@@ -833,6 +855,7 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     dispose,
     prepareFlight,
     prepareFlightAsync,
+    ensureUnit,
     track,
     angles,
     resize,

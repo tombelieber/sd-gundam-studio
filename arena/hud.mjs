@@ -2,7 +2,7 @@ import {drawDebrief} from './debrief-card.mjs'
 import { Vector3 } from 'three'
 import { course, drawCourse } from './waypoint.mjs'
 import {targeting} from './targeting.mjs'
-import {drawSniperPrompt,drawSniperScope} from './sniper-scope.mjs'
+import {drawSniperPrompt,drawSniperScope,pilotHasSniperScope} from './sniper-scope.mjs'
 import {flightWarning} from './flight-warning.mjs'
 import {matchLimits} from './flight-limits.mjs'
 import {radar,createMapZoom,mapLimitsForState} from './radar.mjs'
@@ -1104,7 +1104,7 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
       }
       hudRectsScratch.bearing=bearing(g,w,h,me,camera,code,bearingBottomCap,safe+50,bearingAvoidScratch,bearingRectScratch,12+safeLeft,w-12-safeRight)
     }
-    if(!(opts.scope?.open>0.02)&&curWeapon===5&&!me.stow&&!me.guard&&!sniperUsed){
+    if(!(opts.scope?.open>0.02)&&pilotHasSniperScope(me,curWeapon)&&!me.stow&&!me.guard&&!sniperUsed){
       const since = t - sniperEquipAt
       if (since >= 0 && since < 6.5) {
         let promptBlocked=false

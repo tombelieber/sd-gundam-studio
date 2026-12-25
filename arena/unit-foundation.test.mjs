@@ -23,9 +23,29 @@ import {
   getEx,
   hasEx,
   listEx,
+  TeamUpRegistry,
+  BuffTagRegistry,
+  registerTeamUp,
+  getTeamUp,
+  hasTeamUp,
+  listTeamUps,
+  registerBuffTag,
+  getBuffTag,
+  hasBuffTag,
+  listBuffTags,
   validateUnitSpec,
   resolveUnitUlt
 } from './unit-registry.mjs'
+import {
+  isValidPlayableUnit,
+  listPlayableUnits,
+  resolveUnitSpec,
+  resolveUnitChassis,
+  resolveDefenseSpec,
+  resolveFormSpec,
+  resolveActiveWeaponSpec,
+  resolveActiveUltSpec
+} from './unit-kit-resolver.mjs'
 import {
   DEFAULT_UNIT_ID,
   UNIT_SPECS,
@@ -326,7 +346,7 @@ describe('unit-specs: 4 SEED manifests & resolveUnitUlt', () => {
 
     const ij = getUnitSpec('infinite-justice')
     assert.equal(ij.defense.type, 'hybrid')
-    assert.equal(ij.forms[1].id, 'fatum-ride')
+    assert.equal(ij.forms[1].id, 'griffon-assault')
     assert.equal(ij.forms[1].trigger, 'mount-ride')
     assert.ok(ij.forms[0].banks.some(b => b.id === 'grapple' && b.behavior === 'tethered'))
     assert.ok(ij.forms[0].banks.some(b => b.id === 'edge' && b.behavior === 'boomerang'))
@@ -336,6 +356,31 @@ describe('unit-specs: 4 SEED manifests & resolveUnitUlt', () => {
     assert.equal(legend.rigCaps.wings, false)
     assert.equal(legend.rigCaps.pods, 10)
     assert.equal(legend.forms[1].banks.every(b => b.behavior === 'remote-pod'), true)
+
+    // Flexibility-tax Ult costs & calibrated melee combo Down Value (30 + 30 + 45 = 105 >= 100)
+    assert.equal(sf.ults['himat-full-burst'].chargeCost, 1650)
+    assert.equal(sf.ults['himat-full-burst'].fastDuration, 3.0)
+    assert.equal(sf.ults['himat-full-burst'].fullDuration, 3.0)
+    assert.equal(destiny.ults['m2000gx-pierce'].chargeCost, 1800)
+    assert.equal(destiny.ults['arondight-palma-ex'].chargeCost, 1800)
+    assert.equal(ij.ults['fatum-volley-ex'].chargeCost, 1800)
+    assert.equal(ij.ults['griffon-combo-ex'].chargeCost, 1800)
+    assert.equal(legend.ults['dragoon-system-ex'].chargeCost, 1650)
+
+    for (const spec of UNIT_SPECS) {
+      assert.equal(spec.entityRole, 'playable')
+      assert.ok(Array.isArray(spec.synergyTags) && spec.synergyTags.length > 0)
+      assert.deepEqual(spec.lodPolicy, { heroMinLod: 0, desktopRivalMinLod: 1, mobileRivalMinLod: 2 })
+      for (const form of spec.forms) {
+        for (const bank of form.banks) {
+          if (bank.comboSteps) {
+            const sum = bank.comboSteps.reduce((acc, st) => acc + st.downValue, 0)
+            assert.equal(sum, 105, `${spec.slug}.${bank.id} 3-hit combo downValue must be 105 (got ${sum})`)
+            assert.ok(sum >= 100)
+          }
+        }
+      }
+    }
   })
 
   it('resolves per-form Ult overrides and defaultUltId fallbacks sharing one 100% gauge', () => {
@@ -369,17 +414,114 @@ describe('unit-specs: 4 SEED manifests & resolveUnitUlt', () => {
     const legendStdUlt = resolveUnitUlt(legend, 'standard')
     assert.equal(legendStdUlt.id, 'dragoon-system-ex')
     assert.equal(legendStdUlt.formId, 'standard')
-    assert.equal(legendStdUlt.duration, 3.8)
+    assert.equal(legendStdUlt.duration, 3.5)
     assert.equal(resolveUnitUlt(legend, 'standard', { mode: 'full' }).duration, 15.2)
 
-    // Infinite Justice per-form override between standard & fatum-ride
+    // Infinite Justice per-form override between standard & griffon-assault
     const ij = getUnitSpec('infinite-justice')
-    assert.equal(resolveUnitUlt(ij, 'standard').id, 'griffon-ex')
-    assert.equal(resolveUnitUlt(ij, 'fatum-ride').id, 'fatum-volley-ex')
+    assert.equal(resolveUnitUlt(ij, 'standard').id, 'fatum-volley-ex')
+    assert.equal(resolveUnitUlt(ij, 'standard').duration, 3.4)
+    assert.equal(resolveUnitUlt(ij, 'standard', { mode: 'full' }).duration, 8.38)
+    assert.equal(resolveUnitUlt(ij, 'griffon-assault').id, 'griffon-combo-ex')
+    assert.equal(resolveUnitUlt(ij, 'griffon-assault').duration, 3.6)
+    assert.equal(resolveUnitUlt(ij, 'griffon-assault', { mode: 'full' }).duration, 14.2)
 
     // Null-safety
     assert.equal(resolveUnitUlt(null, 'standard'), null)
     assert.equal(resolveUnitUlt({}, 'standard'), null)
+  })
+})
+
+describe('unit-registry v1.1: TeamUpRegistry, BuffTagRegistry & combat trait validation', () => {
+  it('supports pluggable TeamUpRegistry and BuffTagRegistry operations', () => {
+    assert.equal(hasBuffTag('boost-regen'), true)
+    assert.equal(getBuffTag('boost-regen').stat, 'boostRegenMult')
+    assert.ok(listBuffTags().length >= 8)
+
+    registerBuffTag('test-crit-2028', { stat: 'critMult', op: 'mult', description: 'Test crit tag.' })
+    registerTeamUp('test-pair-2028', {
+      members: ['strike-freedom', 'destiny'],
+      mods: { critMult: 1.1 },
+      label: { en: 'TEST PAIR' }
+    })
+    try {
+      assert.equal(hasBuffTag('test-crit-2028'), true)
+      assert.equal(hasTeamUp('test-pair-2028'), true)
+      assert.equal(getTeamUp('test-pair-2028').mods.critMult, 1.1)
+      assert.ok(listTeamUps().some(t => t.id === 'test-pair-2028'))
+    } finally {
+      TeamUpRegistry.unregister('test-pair-2028')
+      BuffTagRegistry.unregister('test-crit-2028')
+    }
+    assert.equal(hasTeamUp('test-pair-2028'), false)
+    assert.equal(hasBuffTag('test-crit-2028'), false)
+  })
+
+  it('rejects invalid Contract v1.1 optional weapon combat traits', () => {
+    const bad = structuredClone(UNIT_SPECS[0])
+    bad.forms[0].banks[0].downValue = -5
+    bad.forms[0].banks[0].shieldBreakMult = 0
+    bad.forms[0].banks[0].altMode = { id: 'bad-alt', behavior: 'missing-behavior' }
+    bad.lodPolicy = { heroMinLod: -1, desktopRivalMinLod: 1, mobileRivalMinLod: 2 }
+    const res = validateUnitSpec(bad)
+    assert.equal(res.ok, false)
+    assert.ok(res.errors.some(e => e.includes('downValue')))
+    assert.ok(res.errors.some(e => e.includes('shieldBreakMult')))
+    assert.ok(res.errors.some(e => e.includes('altMode.behavior')))
+    assert.ok(res.errors.some(e => e.includes('lodPolicy.heroMinLod')))
+  })
+})
+
+describe('unit-kit-resolver: zero-allocation flat pre-indexed tables', () => {
+  it('validates playable IDs and returns stable frozen descriptor references', () => {
+    assert.equal(listPlayableUnits().length, 4)
+    for (const id of [0, 1, 2, 3]) {
+      assert.equal(isValidPlayableUnit(id), true)
+      assert.equal(resolveUnitSpec(id), UNIT_SPECS[id])
+      assert.equal(resolveUnitChassis(id), resolveUnitChassis(id))
+      assert.equal(resolveDefenseSpec(id), resolveDefenseSpec(id))
+      assert.equal(resolveFormSpec(id, 0), resolveFormSpec(id, 0))
+    }
+    for (const bad of [-1, 4, 1.5, '0', null, undefined, NaN]) {
+      assert.equal(isValidPlayableUnit(bad), false)
+    }
+    // Invalid IDs fall back cleanly to unit 0
+    assert.equal(resolveUnitSpec(99).slug, 'strike-freedom')
+    assert.equal(resolveUnitChassis(-1).code, 'ZGMF-X20A')
+    assert.equal(resolveDefenseSpec(99).type, 'beam')
+    assert.equal(resolveActiveUltSpec(1, 0, false).id, 'm2000gx-pierce')
+    assert.equal(resolveActiveUltSpec(1, 0, true).duration, 6.1)
+    assert.equal(resolveActiveUltSpec(1, 1, false).id, 'arondight-palma-ex')
+    assert.equal(resolveActiveUltSpec(1, 1, true).duration, 12.0)
+    assert.equal(resolveActiveUltSpec(2, 0, false).id, 'fatum-volley-ex')
+    assert.equal(resolveActiveUltSpec(2, 1, false).id, 'griffon-combo-ex')
+    assert.equal(resolveActiveUltSpec(3, 0, false).id, 'dragoon-system-ex')
+  })
+
+  it('resolves altMode overrides via altMask bitmask with zero allocations', () => {
+    const base = resolveActiveWeaponSpec(0, 0, 1, 0)
+    const alt = resolveActiveWeaponSpec(0, 0, 1, 0b001)
+    assert.equal(base.id, 'twin-rifles')
+    assert.equal(base.isAlt, false)
+    assert.equal(alt.id, 'twin-salvo')
+    assert.equal(alt.isAlt, true)
+    assert.equal(alt.cost, 2)
+    assert.equal(alt, resolveActiveWeaponSpec(0, 0, 1, 0b001))
+
+    // Unrelated bit does not toggle slot 1
+    assert.equal(resolveActiveWeaponSpec(0, 0, 1, 0b010), base)
+
+    // Destiny slot 1 toggles rifle <-> vulcan
+    assert.equal(resolveActiveWeaponSpec(1, 0, 1, 0).id, 'rifle')
+    assert.equal(resolveActiveWeaponSpec(1, 0, 1, 1).id, 'vulcan')
+
+    // IJ form 1 slot 1 toggles lacerta <-> staff
+    assert.equal(resolveActiveWeaponSpec(2, 1, 1, 0).id, 'lacerta')
+    assert.equal(resolveActiveWeaponSpec(2, 1, 1, 1).id, 'staff')
+
+    // Legend form 0 slot 3 toggles staff <-> sabers (bit 2 = 0b100)
+    assert.equal(resolveActiveWeaponSpec(3, 0, 3, 0).id, 'staff')
+    assert.equal(resolveActiveWeaponSpec(3, 0, 3, 0b100).id, 'sabers')
   })
 })
 

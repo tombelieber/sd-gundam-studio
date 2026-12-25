@@ -13,6 +13,7 @@ import {isLocaleLoaded,loadLocale} from './locale-loader.mjs'
 import {syncWhatsNewButton} from './whats-new.mjs'
 import {syncFeedbackButton} from './feedback-ui.mjs'
 import {el,t,lang,panel,toast} from './panel.mjs'
+import {isValidPlayableUnit,listPlayableUnits,resolveUnitChassis} from './unit-kit-resolver.mjs'
 
 export function hangar(options,paths,actions,analytics){
   let lobbyData=null
@@ -81,7 +82,9 @@ export function hangar(options,paths,actions,analytics){
   if(!invite&&inviteLanding.modeParam)selectMode(options,inviteLanding.modeParam)
   const battle=()=>invite?roomMode(invite):preferredMode(options)
   const nodes=[...document.querySelectorAll('[data-zh]')].map(n=>[n,n.textContent])
+  const unitButtons=[...(el('units')?.querySelectorAll('button[data-unit]')||[])]
   const buttons=[...el('roles').querySelectorAll('button')]
+  let pendingPreviewUnit=null
   const inAppBanner=isInAppBrowser()?(()=>{
     const platform=inAppPlatform()
     const shareUrl=playShareUrl()
@@ -152,15 +155,30 @@ export function hangar(options,paths,actions,analytics){
   })():null
   function update(){
     const role=options.role
+    const unit=isValidPlayableUnit(options.unit)?options.unit:0
+    options.unit=unit
     const model=paths.rigs[role]?role:0
     const roleNames=t(['Duelist','Vanguard','Strategist'],['強襲','重裝','支援'])
+    for(const b of unitButtons){
+      const uid=Number(b.dataset.unit)
+      b.setAttribute('aria-pressed',String(uid===unit))
+      b.setAttribute('aria-busy',String(pendingPreviewUnit===uid))
+    }
     for(const [i,b] of buttons.entries()){
       b.setAttribute('aria-pressed',String(role===i))
       const span=b.querySelector('span')
       if(span)span.textContent=roleNames[i]
     }
-    el('serial').textContent=['ZGMF-X20A'][0]
-    el('unit').textContent=t('Strike Freedom','突擊自由高達')
+    const chassis=resolveUnitChassis(unit)||listPlayableUnits()[0]
+    el('serial').textContent=chassis?.code||'ZGMF-X20A'
+    const unitNameMap=[
+      ['Strike Freedom','突擊自由高達'],
+      ['Destiny','命運高達'],
+      ['Infinite Justice','無限正義高達'],
+      ['Legend','傳說高達']
+    ]
+    const pair=unitNameMap[unit]||unitNameMap[0]
+    el('unit').textContent=t(pair[0],pair[1])
     const skills=t(['SEED Overdrive','Barrier field','Repair pulse'],['SEED 覺醒','範圍護盾','修復脈衝'])
     const hints=t(['2× boost · 1.25× ROF (5s)','Protect allies','Heal HP + 50% Shield'],['推進 2× · 射速 1.25×（5秒）','保護隊友','修復 HP + 50% 護盾'])
     el('kit').innerHTML='<strong>'+[450,550,400][role]+' HP · '+[180,260,150][role]+' SHD</strong><span>'+skills[role]+'　·　'+hints[role]+'</span>'
@@ -252,6 +270,7 @@ export function hangar(options,paths,actions,analytics){
     syncWhatsNewButton(el('whatsNew'),lang())
     syncFeedbackButton(el('feedbackBtn'),lang())
     el('roles').ariaLabel=t('Roles','定位')
+    if(el('units'))el('units').ariaLabel=t('Mobile suits','機體選擇')
     el('config').ariaLabel=t('Settings','設定')
     el('space').ariaLabel=t('Victoria Harbour in 3D','維港 3D 地圖')
     const disc=el('demoDisclaimer')
@@ -283,6 +302,22 @@ export function hangar(options,paths,actions,analytics){
       }
     }
   })
+  for(const b of unitButtons)b.onclick=()=>{
+    const uid=Number(b.dataset.unit)
+    if(!isValidPlayableUnit(uid))return
+    options.unit=uid
+    actions.edit('unit')
+    if(typeof actions.ensureUnit==='function'){
+      pendingPreviewUnit=uid
+      update()
+      Promise.resolve(actions.ensureUnit(uid)).finally(()=>{
+        if(pendingPreviewUnit===uid)pendingPreviewUnit=null
+        update()
+      })
+    }else{
+      update()
+    }
+  }
   for(const [i,b] of buttons.entries())b.onclick=()=>{
     options.role=i
     actions.edit('role')

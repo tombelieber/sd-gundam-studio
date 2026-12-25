@@ -271,7 +271,7 @@ test('formation renders real 3D Gundam rigs at all distances on mobile and bakes
   const me = join(state, 0, 0, 'Hero')
   Object.assign(me, { x: 0, y: 20, z: 0, yaw: 0, pitch: 0, hp: 450, invuln: 0 })
   const foe = join(state, 1, 1, 'DistantFoe')
-  Object.assign(foe, { x: 0, y: 20, z: -383, yaw: Math.PI, pitch: 0, hp: 450, invuln: 0 })
+  Object.assign(foe, { unit: 1, x: 0, y: 20, z: -383, yaw: Math.PI, pitch: 0, hp: 450, invuln: 0 })
 
   const camera = new PerspectiveCamera(54, 844 / 390, 0.14, 3500)
   camera.position.set(0, 22, 6)

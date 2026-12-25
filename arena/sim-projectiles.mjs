@@ -141,7 +141,7 @@ function normalize(x, y, z) {
 
 export function spawnProjectile(state, p, weapon, dir, opts = {}) {
   ensureCombat2Containers(state)
-  const speed = PROJECTILE_SPEEDS[weapon] ?? 195
+  const speed = opts.speed ?? PROJECTILE_SPEEDS[weapon] ?? 195
   const d = normalize(dir.x, dir.y, dir.z)
   const origin = opts.origin ? { x: opts.origin.x, y: opts.origin.y, z: opts.origin.z } : center(p)
   const maxDist = opts.maxDist ?? 80
@@ -168,23 +168,118 @@ export function spawnProjectile(state, p, weapon, dir, opts = {}) {
     aimAssist: Boolean(opts.aimAssist),
     power: opts.power ?? 34,
     push: opts.push ?? 0,
-    splash: weapon === 8,
+    downValue: opts.downValue ?? 0,
+    staggerSec: opts.staggerSec ?? 0,
+    shieldBreakMult: opts.shieldBreakMult ?? 1,
+    damageKind: opts.damageKind ?? 'beam',
+    splash: weapon === 8 || Boolean(opts.splashRadius > 0),
+    splashRadius: opts.splashRadius ?? (weapon === 8 ? 7 : 0),
     maxDist,
     traveled: 0,
     life: 0,
-    maxLife: (maxDist / speed) + 0.12
+    maxLife: opts.maxLife ?? ((maxDist / speed) + 0.12),
+    kind: opts.kind ?? 'bolt'
   }
   state[PROJ_SYM].push(proj)
   syncPublicArrays(state)
   return proj
 }
 
-// Mode 0 (Ready Above): 4+4 compact overhead stacked arc above/behind owner's shoulders.
-function followOffset(owner, index) {
-  const side = index < 4 ? -1 : 1
-  const slot = index % 4
+/**
+ * Spawn a returning beam boomerang (Flash Edge 2 / Shining Edge):
+ * outbound curved arc followed by homing return toward owner, scoring up to 2 hits.
+ */
+export function spawnBoomerang(state, p, spec, dir, opts = {}) {
+  ensureCombat2Containers(state)
+  const speed = opts.speed ?? 92
+  const maxDist = opts.maxDist ?? spec?.range ?? 48
+  const returnAt = opts.returnAt ?? (spec?.flight ? spec.flight * 0.55 : maxDist * 0.55 / speed)
+  const proj = spawnProjectile(state, p, opts.weapon ?? 2, dir, {
+    ...opts,
+    speed,
+    maxDist: maxDist * 2.2,
+    maxLife: Math.max(1.6, returnAt * 2.6 + 0.4),
+    power: opts.power ?? spec?.power ?? 50,
+    push: opts.push ?? spec?.knockback ?? 4.0,
+    downValue: opts.downValue ?? spec?.downValue ?? 26,
+    staggerSec: opts.staggerSec ?? spec?.staggerSec ?? 0.28,
+    shieldBreakMult: opts.shieldBreakMult ?? spec?.shieldBreakMult ?? 1.15,
+    damageKind: opts.damageKind ?? spec?.damageKind ?? 'beam',
+    kind: 'boomerang'
+  })
+  proj.returning = false
+  proj.returnAt = returnAt
+  proj.arcSide = opts.arcSide ?? 1
+  proj.curveRate = opts.curveRate ?? 1.4
+  proj.hitIds = new Set()
+  proj.returnHitIds = new Set()
+  emit(state, 'boomerang', p, opts.target ?? -1, center(p), { weapon: proj.weapon, combo: 0 })
+  return proj
+}
+
+/**
+ * Spawn a tethered wire anchor (Grapple Stinger):
+ * pulls hit target toward the attacker and applies stagger.
+ */
+export function spawnTethered(state, p, spec, dir, opts = {}) {
+  ensureCombat2Containers(state)
+  const speed = opts.speed ?? 125
+  const maxDist = opts.maxDist ?? spec?.range ?? 34
+  const proj = spawnProjectile(state, p, opts.weapon ?? 7, dir, {
+    ...opts,
+    speed,
+    maxDist,
+    maxLife: (maxDist / speed) + 0.25,
+    power: opts.power ?? spec?.power ?? 58,
+    push: opts.push ?? spec?.knockback ?? -6.0,
+    downValue: opts.downValue ?? spec?.downValue ?? 35,
+    staggerSec: opts.staggerSec ?? spec?.staggerSec ?? 0.45,
+    shieldBreakMult: opts.shieldBreakMult ?? spec?.shieldBreakMult ?? 1.35,
+    damageKind: opts.damageKind ?? spec?.damageKind ?? 'physical',
+    kind: 'tethered'
+  })
+  proj.tether = true
+  emit(state, 'tether', p, opts.target ?? -1, center(p), { weapon: proj.weapon, combo: 0 })
+  return proj
+}
+
+/**
+ * Spawn a Fatum-01 high-speed sub-flight strike pass through target line.
+ */
+export function spawnFatumPass(state, p, spec, target, dir, opts = {}) {
+  ensureCombat2Containers(state)
+  const speed = opts.speed ?? 145
+  const maxDist = opts.maxDist ?? spec?.range ?? 64
+  const proj = spawnProjectile(state, p, opts.weapon ?? 7, dir, {
+    ...opts,
+    speed,
+    maxDist: maxDist * 1.8,
+    maxLife: (maxDist * 1.8 / speed) + 0.3,
+    power: opts.power ?? Math.round((spec?.power ?? 120) * 0.5),
+    push: opts.push ?? 7.5,
+    downValue: opts.downValue ?? 25,
+    staggerSec: opts.staggerSec ?? 0.3,
+    shieldBreakMult: opts.shieldBreakMult ?? 1.35,
+    damageKind: 'physical',
+    target: target?.id ?? -1,
+    tracking: Boolean(target),
+    kind: 'fatum-pass'
+  })
+  proj.returning = false
+  proj.returnAt = Math.min(0.65, maxDist / speed)
+  proj.hitIds = new Set()
+  proj.returnHitIds = new Set()
+  emit(state, 'fatumPass', p, target?.id ?? -1, center(p), { weapon: proj.weapon, combo: 0 })
+  return proj
+}
+
+// Mode 0 (Ready Above): stacked arc above/behind owner's shoulders (scales cleanly to 8 or 10 pods).
+function followOffset(owner, index, podCount = DRAGOON_COUNT) {
+  const half = Math.max(1, Math.ceil(podCount / 2))
+  const side = index < half ? -1 : 1
+  const slot = index % half
   const lateral = side * (0.68 + slot * 0.28)
-  const up = 2.05 + (3 - slot) * 0.34
+  const up = 2.05 + (half - 1 - slot) * 0.32
   const back = 0.35 + slot * 0.14
   const sin = Math.sin(owner.yaw || 0)
   const cos = Math.cos(owner.yaw || 0)
@@ -196,12 +291,13 @@ function followOffset(owner, index) {
   }
 }
 
-// Mode 1 (Swarm Ready): 4+4 wide horizontal flanking spread left & right of owner's wings.
-function swarmWingOffsetInto(out, owner, index) {
-  const side = index < 4 ? -1 : 1
-  const slot = index % 4
-  const lateral = side * (1.72 + slot * 0.52)
-  const up = 1.15 + (3 - slot) * 0.14
+// Mode 1 (Swarm Ready): wide horizontal flanking spread left & right of owner's wings.
+function swarmWingOffsetInto(out, owner, index, podCount = DRAGOON_COUNT) {
+  const half = Math.max(1, Math.ceil(podCount / 2))
+  const side = index < half ? -1 : 1
+  const slot = index % half
+  const lateral = side * (1.72 + slot * 0.48)
+  const up = 1.15 + (half - 1 - slot) * 0.12
   const forward = 0.55 + slot * 0.14
   const sin = Math.sin(owner.yaw || 0)
   const cos = Math.cos(owner.yaw || 0)
@@ -211,15 +307,16 @@ function swarmWingOffsetInto(out, owner, index) {
   return out
 }
 
-export function spawnDragoonFollow(state, p, targets, spec, fireAim = null) {
+export function spawnDragoonFollow(state, p, targets, spec, fireAim = null, podCount = DRAGOON_COUNT) {
   ensureCombat2Containers(state)
+  const count = Math.max(1, Math.min(16, podCount | 0 || DRAGOON_COUNT))
   const pods = state[POD_SYM].filter(pod => !(pod.owner === p.id && pod.mode === 0))
   const list = Array.isArray(targets) ? targets : []
   const now = state.time
   const ownerOrigin = center(p)
   const aimYaw = fireAim?.yaw ?? p.yaw ?? 0
   const aimPitch = fireAim?.pitch ?? p.pitch ?? 0
-  const beamsPerTarget = list.length ? list.map((_, i) => Math.floor((DRAGOON_COUNT + list.length - 1 - i) / list.length)) : []
+  const beamsPerTarget = list.length ? list.map((_, i) => Math.floor((count + list.length - 1 - i) / list.length)) : []
   let assigned = 0
   let targetIdx = 0
   let remainForTarget = beamsPerTarget[0] ?? 0
@@ -242,7 +339,7 @@ export function spawnDragoonFollow(state, p, targets, spec, fireAim = null) {
       } : aimEnd
     }
   }
-  for (let i = 0; i < DRAGOON_COUNT; i++) {
+  for (let i = 0; i < count; i++) {
     let q = null
     if (list.length) {
       while (targetIdx < list.length && remainForTarget <= 0) {
@@ -252,7 +349,7 @@ export function spawnDragoonFollow(state, p, targets, spec, fireAim = null) {
       q = list[targetIdx] ?? null
       remainForTarget--
     }
-    const pos = followOffset(p, i)
+    const pos = followOffset(p, i, count)
     const pod = attachHiddenPodMeta({
       id: nextEntityId(state),
       owner: p.id,
@@ -260,6 +357,7 @@ export function spawnDragoonFollow(state, p, targets, spec, fireAim = null) {
       target: q?.id ?? -1,
       targetDeaths: q?.deaths ?? 0,
       index: i,
+      podCount: count,
       mode: 0,
       phase: DRAGOON_PHASE_ORBIT,
       x: pos.x,
@@ -278,12 +376,13 @@ export function spawnDragoonFollow(state, p, targets, spec, fireAim = null) {
       maxHp: DRAGOON_POD_HP,
       createdAt: now,
       expiresAt: now + DRAGOON_FOLLOW_DURATION,
-      nextFireAt: now + spec.flight,
+      nextFireAt: now + (spec.flight ?? 0.38),
       fired: false,
-      power: spec.power / DRAGOON_COUNT,
+      power: spec.power / count,
+      downValue: spec.downValue ? spec.downValue / count : 0,
       origin: { ...pos },
       aimAt: q ? center(q) : fallbackAim,
-      angle: (i / DRAGOON_COUNT) * Math.PI * 2
+      angle: (i / count) * Math.PI * 2
     }, q ?? null)
     pods.push(pod)
     emit(state, 'podFire', p, q?.id ?? -1, { x: pos.x, y: pos.y, z: pos.z }, { weapon: 6, hand: i, combo: 0 })
@@ -295,18 +394,20 @@ export function spawnDragoonFollow(state, p, targets, spec, fireAim = null) {
   return assigned
 }
 
-export function spawnDragoonSwarm(state, p, target) {
+export function spawnDragoonSwarm(state, p, target, podCount = DRAGOON_COUNT) {
   ensureCombat2Containers(state)
-  // Clear only prior active swarm pods from this owner so all 8 deploy cleanly.
+  const count = Math.max(1, Math.min(16, podCount | 0 || DRAGOON_COUNT))
+  // Clear only prior active swarm pods from this owner so all pods deploy cleanly.
   const pods = state[POD_SYM].filter(pod => !(pod.owner === p.id && pod.mode === 1))
   const now = state.time
   const ownerOrigin = center(p)
   const cycleToken = nextEntityId(state)
   const cycleTracker = { dealt: 0 }
+  const half = Math.max(1, Math.ceil(count / 2))
   const totalLife = DRAGOON_SWARM_LAUNCH_SEC + DRAGOON_SWARM_DURATION + DRAGOON_SWARM_RECALL_SEC + 0.6
-  for (let i = 0; i < DRAGOON_COUNT; i++) {
-    const angle = (i / DRAGOON_COUNT) * Math.PI * 2
-    const start = swarmWingOffsetInto({ x: 0, y: 0, z: 0 }, p, i)
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2
+    const start = swarmWingOffsetInto({ x: 0, y: 0, z: 0 }, p, i, count)
     const pod = attachHiddenPodMeta({
       id: nextEntityId(state),
       owner: p.id,
@@ -314,6 +415,7 @@ export function spawnDragoonSwarm(state, p, target) {
       target: target.id,
       targetDeaths: target.deaths ?? 0,
       index: i,
+      podCount: count,
       mode: 1,
       phase: DRAGOON_PHASE_LAUNCH,
       phaseAge: 0,
@@ -321,8 +423,8 @@ export function spawnDragoonSwarm(state, p, target) {
       startX: start.x,
       startY: start.y,
       startZ: start.z,
-      arcSide: i < 4 ? -1 : 1,
-      arcLift: 2.0 + (i % 4) * 0.65,
+      arcSide: i < half ? -1 : 1,
+      arcLift: 2.0 + (i % half) * 0.55,
       cycleToken,
       x: start.x,
       y: start.y,
@@ -341,17 +443,17 @@ export function spawnDragoonSwarm(state, p, target) {
       createdAt: now,
       expiresAt: now + totalLife,
       // Stagger initial pokes evenly once pods arrive in orbit (~0.9s cadence per pod).
-      nextFireAt: now + DRAGOON_SWARM_LAUNCH_SEC + 0.12 + (i / DRAGOON_COUNT) * DRAGOON_SWARM_POKE_INTERVAL,
+      nextFireAt: now + DRAGOON_SWARM_LAUNCH_SEC + 0.12 + (i / count) * DRAGOON_SWARM_POKE_INTERVAL,
       angle,
       orbitSpeed: 2.35 + (i % 2) * 0.25,
-      elevPhase: i * 0.785
+      elevPhase: i * ((Math.PI * 2) / count)
     }, target, cycleTracker)
     pods.push(pod)
   }
   state[POD_SYM] = pods
   syncPublicArrays(state)
   emit(state, 'dragoon', p, target.id, ownerOrigin, { weapon: 6, combo: 1 })
-  return DRAGOON_COUNT
+  return count
 }
 
 export function damagePodsAlongSegment(state, attacker, from, to, damage, radius = DRAGOON_POD_HIT_RADIUS, reasonCode = 0, singleHit = true) {
@@ -461,8 +563,39 @@ export function stepProjectiles(state, dt, strikes, impacts) {
     proj.life += dt
     if (proj.life > proj.maxLife || proj.traveled >= proj.maxDist) continue
 
+    // Special flight kinematics for returning boomerangs (Flash Edge 2 / Shining Edge) and Fatum-01 pass.
+    const isBoomerang = proj.kind === 'boomerang'
+    const isFatumPass = proj.kind === 'fatum-pass'
+    if (isBoomerang || isFatumPass) {
+      if (!proj.returning && proj.life >= proj.returnAt) {
+        proj.returning = true
+      }
+      if (!proj.returning && isBoomerang) {
+        // Gentle outbound curve before snapping back to owner.
+        const curve = (proj.curveRate || 1.4) * (proj.arcSide || 1) * dt
+        const cs = Math.cos(curve), sn = Math.sin(curve)
+        const nvx = proj.vx * cs - proj.vz * sn
+        const nvz = proj.vx * sn + proj.vz * cs
+        proj.vx = nvx; proj.vz = nvz
+      } else if (proj.returning) {
+        const oc = centerInto(_tc, owner)
+        const dx = oc.x - proj.x, dy = oc.y - proj.y, dz = oc.z - proj.z
+        const dist = Math.hypot(dx, dy, dz)
+        if (dist <= 2.4) continue // Caught cleanly back by owner!
+        const blend = Math.min(1, 9.0 * dt)
+        const cl = Math.hypot(proj.vx, proj.vy, proj.vz) || proj.speed
+        let nx = proj.vx / cl + (dx / dist - proj.vx / cl) * blend
+        let ny = proj.vy / cl + (dy / dist - proj.vy / cl) * blend
+        let nz = proj.vz / cl + (dz / dist - proj.vz / cl) * blend
+        const nl = Math.hypot(nx, ny, nz) || 1
+        proj.vx = (nx / nl) * proj.speed
+        proj.vy = (ny / nl) * proj.speed
+        proj.vz = (nz / nl) * proj.speed
+      }
+    }
+
     // Homing update (only while Red-Lock tracking is active & target is not in Step-Cut).
-    if (proj.tracking && proj.target >= 0) {
+    if (!isBoomerang && !isFatumPass && proj.tracking && proj.target >= 0) {
       const target = players[proj.target]
       if (!target || target.vacant || target.hp <= 0 || target.invuln || target.team === proj.team) {
         proj.tracking = false
@@ -515,9 +648,11 @@ export function stepProjectiles(state, dt, strikes, impacts) {
     let hitPilot = null
     let bestPilotT = worldT
     const projTeam = proj.team
+    const hitSet = (isBoomerang || isFatumPass) ? (proj.returning ? proj.returnHitIds : proj.hitIds) : null
     for (let j = 0; j < players.length; j++) {
       const q = players[j]
       if (!q || q.vacant || q.team === projTeam || q.hp <= 0 || q.invuln) continue
+      if (hitSet && hitSet.has(q.id)) continue
       const qy = q.y + 1.6
       if (q.x < minX || q.x > maxX || qy < minY || qy > maxY || q.z < minZ || q.z > maxZ) continue
       const d2 = distToSegmentSqFast(q.x, qy, q.z, _prev.x, _prev.y, _prev.z, _end.x, _end.y, _end.z)
@@ -546,19 +681,40 @@ export function stepProjectiles(state, dt, strikes, impacts) {
     }
 
     if (hitPilot) {
+      const isTether = Boolean(proj.tether || proj.kind === 'tethered')
       strikes.push({
         p: owner,
         q: hitPilot,
         power: proj.power,
         weapon: proj.weapon,
         origin: proj.origin,
-        push: proj.push
+        push: proj.push,
+        pull: isTether,
+        downValue: proj.downValue || undefined,
+        staggerSec: proj.staggerSec || undefined,
+        shieldBreakMult: proj.shieldBreakMult !== 1 ? proj.shieldBreakMult : undefined,
+        damageKind: proj.damageKind
       })
+      if (isTether) {
+        emit(state, 'tetherHit', owner, hitPilot.id, centerInto(_hitAt, hitPilot), { weapon: proj.weapon })
+      }
       if (proj.splash) {
         _hitAt.x = _prev.x + stepX * bestPilotT
         _hitAt.y = _prev.y + stepY * bestPilotT
         _hitAt.z = _prev.z + stepZ * bestPilotT
         addSplashStrikes(state, owner, _hitAt, proj.origin, proj.weapon, proj.power, hitPilot.id, strikes)
+      }
+      if (hitSet) {
+        hitSet.add(hitPilot.id)
+        if (!proj.returning) {
+          proj.returning = true // Bounce straight into return arc after outbound hit!
+        }
+        proj.x = _end.x
+        proj.y = _end.y
+        proj.z = _end.z
+        proj.traveled += segLen
+        list[w++] = proj
+        continue
       }
       continue
     }
@@ -604,7 +760,7 @@ export function stepDragoonPods(state, dt, strikes, impacts) {
     if (pod.mode === 0) {
       // Mode 1: Follow Fire formation near owner.
       pod.age = (pod.age || 0) + dt
-      const desired = followOffset(owner, pod.index)
+      const desired = followOffset(owner, pod.index, pod.podCount || DRAGOON_COUNT)
       pod.px = pod.x; pod.py = pod.y; pod.pz = pod.z
       pod.x = desired.x; pod.y = desired.y; pod.z = desired.z
       if (!pod.fired && now >= pod.nextFireAt - 1e-8) {
@@ -615,7 +771,7 @@ export function stepDragoonPods(state, dt, strikes, impacts) {
           const qc = { x: q.x, y: q.y + 1.6, z: q.z }
           if (obstruction(podOrigin, qc, 0, state.damageChunks, state.airspace) >= 1) {
             if (!contact(state, impacts, owner, 6, podOrigin, qc, pod.power / 144, 1, true)) {
-              strikes.push({ p: owner, q, power: pod.power, weapon: 6, origin: podOrigin })
+              strikes.push({ p: owner, q, power: pod.power, weapon: 6, origin: podOrigin, downValue: pod.downValue || undefined })
             }
           } else {
             contact(state, impacts, owner, 6, podOrigin, qc, pod.power / 144)
@@ -677,7 +833,7 @@ export function stepDragoonPods(state, dt, strikes, impacts) {
         pod.phase = DRAGOON_PHASE_ORBIT
         pod.phaseAge = 0
         pod.phaseDur = DRAGOON_SWARM_DURATION
-        pod.nextFireAt = Math.min(pod.nextFireAt, now + 0.12 + (pod.index / DRAGOON_COUNT) * DRAGOON_SWARM_POKE_INTERVAL)
+        pod.nextFireAt = Math.min(pod.nextFireAt, now + 0.12 + (pod.index / (pod.podCount || DRAGOON_COUNT)) * DRAGOON_SWARM_POKE_INTERVAL)
       }
       pods[w++] = pod
       continue
@@ -689,7 +845,7 @@ export function stepDragoonPods(state, dt, strikes, impacts) {
       if (u >= 1 - 1e-6) continue // Docked cleanly back into owner's wings!
       const ease = u * u * (3 - 2 * u)
       const bow = Math.sin(u * Math.PI)
-      const dock = swarmWingOffsetInto(_dock, owner, pod.index)
+      const dock = swarmWingOffsetInto(_dock, owner, pod.index, pod.podCount || DRAGOON_COUNT)
       const nx = pod.startX + (dock.x - pod.startX) * ease
       const ny = pod.startY + (dock.y - pod.startY) * ease + 1.8 * bow
       const nz = pod.startZ + (dock.z - pod.startZ) * ease

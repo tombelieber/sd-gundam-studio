@@ -1039,6 +1039,7 @@ function startWorkerRuntime(scope) {
         workerProfiler,
         stage => post({ type: MSG.STAGE, stage }),
         {
+          unit: Number.isInteger(msg.unit) ? msg.unit : 0,
           lowGpu: Boolean(msg.lowGpu),
           maxTargetHz: msg.maxTargetHz || 240,
           maxDpr: msg.maxDpr,
@@ -1208,6 +1209,11 @@ function startWorkerRuntime(scope) {
         break
       case 'noteEvent':
         game.noteEvent?.(msg.code, msg.arg)
+        break
+      case 'ensureUnit':
+        Promise.resolve(game.ensureUnit?.(msg.unitId))
+          .then(asset => post({ type: MSG.UNIT_READY, id: msg.reqId, unitId: msg.unitId, ok: Boolean(asset) }))
+          .catch(() => post({ type: MSG.UNIT_READY, id: msg.reqId, unitId: msg.unitId, ok: false }))
         break
       default:
         break

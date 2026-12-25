@@ -98,7 +98,7 @@ export async function readRig(url, signal, onProgress = null) {
 }
 
 // Preserve the per-piece metal, clear lacquer and glowing optics in one rigid
-// draw. Only the enemy's cobalt panels change hue for identification.
+// draw. All Gundams retain 100% canon paint; enemies carry a crisp crimson rim fresnel.
 function buildEnamelTSL(enemy,coated){
   const {WebGPU,TSL}=requireTslRuntime()
   const {
@@ -110,6 +110,9 @@ function buildEnamelTSL(enemy,coated){
   })
   const edgeLightVec=new WebGPU.Vector3()
   const uEdgeLight=uniform(edgeLightVec)
+  const uStateTint=uniform(new WebGPU.Vector3(1,1,1))
+  const uStateEmissive=uniform(new WebGPU.Vector3(0,0,0))
+  const uCloakAlpha=uniform(1)
   const edgeLight={
     get value(){return edgeLightVec},
     set value(v){if(v&&v.isVector3)edgeLightVec.copy(v)}
@@ -125,11 +128,19 @@ function buildEnamelTSL(enemy,coated){
   }
   mat.userData.edgeLight=edgeLight
   mat.userData.edgeLightNode=uEdgeLight
+  mat.userData.uStateTint=uStateTint
+  mat.userData.uStateEmissive=uStateEmissive
+  mat.userData.uCloakAlpha=uCloakAlpha
   if(coated){
     mat.userData.paintHero=paintHero
     mat.userData.paintHeroNode=uPaintHero
   }
   mat.customProgramCacheKey=()=>enemy?'crimson-tsl':coated?'regalia-tsl':'cobalt-tsl'
+
+  // Evaluate view-space normal and direction unconditionally BEFORE any TSL.If
+  // so WebKit WGSL keeps var<private> <= 2,048B and maxProgramsDelta === 0.
+  const nViewShared=normalize(normalView)
+  const vDirShared=normalize(positionView.negate())
 
   const vColor=attribute('color','vec3').toVarying('vEnamelCol')
   const vCoat=attribute('finish','vec3').toVarying('vEnamelCoat')
@@ -137,11 +148,7 @@ function buildEnamelTSL(enemy,coated){
 
   const baseColor=Fn(()=>{
     const c=vColor.toVar()
-    if(enemy){
-      const swap=c.b.greaterThan(c.r.mul(1.75)).and(c.b.greaterThan(c.g.mul(1.23))).and(c.b.greaterThan(0.23)).and(vCoat.b.lessThan(0.15))
-      c.assign(select(swap,vec3(c.b,c.r.mul(0.85),c.g.mul(0.65)),c))
-    }
-    const lin=pow(max(c,vec3(0,0,0)),vec3(2.18,2.18,2.18))
+    const lin=pow(max(c,vec3(0,0,0)),vec3(2.18,2.18,2.18)).mul(uStateTint)
     const occ=float(0.27).add(smoothstep(0.05,0.97,vVis).mul(0.73))
     return lin.mul(mix(vec3(0.92,0.96,1).mul(occ),vec3(1,1,1),0.2))
   })()
@@ -339,9 +346,7 @@ function buildEnamelTSL(enemy,coated){
         {name:'mv',type:'mat4'}
       ]
     })
-    const nShared=normalize(normalView)
-    const eyeShared=normalize(positionView.negate())
-    const exhibitOut=evalExhibit(vColor,vVis,vStudioPoint,vStudioFinish,nShared,eyeShared,modelViewMatrix)
+    const exhibitOut=evalExhibit(vColor,vVis,vStudioPoint,vStudioFinish,nViewShared,vDirShared,modelViewMatrix)
     exhibitBlendWeight=exhibitOut.w
     exhibitEmissiveAdd=exhibitOut.xyz
   }
@@ -351,6 +356,7 @@ function buildEnamelTSL(enemy,coated){
   mat.roughnessNode=clamp(vCoat.g.mul(0.88),0.18,0.66)
   mat.metalnessNode=vCoat.r.mul(0.78)
   mat.aoNode=occlusionNode
+  mat.opacityNode=uCloakAlpha
 
   const evalEnamelRim=tslLocalFn(TSL,([c,baseCol,coat,occ,n,eye])=>{
     const ray=reflect(eye.negate(),n)
@@ -384,7 +390,12 @@ function buildEnamelTSL(enemy,coated){
   })
 
   const enamelEmissive=Fn(()=>{
-    let em=evalEnamelRim(vColor,baseColor,vCoat,occlusionNode,normalize(normalView),normalize(positionView.negate()))
+    let em=evalEnamelRim(vColor,baseColor,vCoat,occlusionNode,nViewShared,vDirShared)
+    if(enemy){
+      const crimsonRim=pow(max(float(1).sub(abs(dot(nViewShared,vDirShared))),0),3.2)
+      em=em.add(vec3(1.15,0.14,0.16).mul(crimsonRim))
+    }
+    em=em.add(uStateEmissive)
     if(exhibitEmissiveAdd){
       em=em.add(exhibitEmissiveAdd)
       void tslColor
@@ -395,7 +406,13 @@ function buildEnamelTSL(enemy,coated){
 
   mat.emissiveNode=enamelEmissive
   mat.userData.baseEmissiveNode=enamelEmissive
-  bindUniformProxy(mat,{edgeLight:uEdgeLight,...(coated?{paintHero:uPaintHero}:{})})
+  bindUniformProxy(mat,{
+    edgeLight:uEdgeLight,
+    uStateTint,
+    uStateEmissive,
+    uCloakAlpha,
+    ...(coated?{paintHero:uPaintHero}:{})
+  })
   return mat
 }
 
@@ -403,18 +420,27 @@ export function enamel(enemy,coated=false) {
   if(isActiveWebGPU())return buildEnamelTSL(enemy,coated)
   const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.43,metalness:.45,envMapIntensity:1.25})
   const edgeLight={value:new T.Vector3()}
+  const uStateTint={value:new T.Vector3(1,1,1)}
+  const uStateEmissive={value:new T.Vector3(0,0,0)}
+  const uCloakAlpha={value:1}
   mat.userData.edgeLight=edgeLight
+  mat.userData.uStateTint=uStateTint
+  mat.userData.uStateEmissive=uStateEmissive
+  mat.userData.uCloakAlpha=uCloakAlpha
   if(coated)mat.userData.paintHero={value:false}
   mat.customProgramCacheKey=()=>enemy?'crimson':coated?'regalia':'cobalt'
   mat.onBeforeCompile=shader=>{
     shader.uniforms.edgeLight=edgeLight
+    shader.uniforms.uStateTint=uStateTint
+    shader.uniforms.uStateEmissive=uStateEmissive
+    shader.uniforms.uCloakAlpha=uCloakAlpha
     shader.vertexShader='attribute vec3 finish; attribute float cavity; varying float vis; varying vec3 coat;\n'+shader.vertexShader.replace(
       '#include <color_vertex>', '#include <color_vertex>\ncoat=finish; vis=cavity;')
-    shader.fragmentShader='uniform vec3 edgeLight; varying float vis; varying vec3 coat;\n'+shader.fragmentShader
+    shader.fragmentShader='uniform vec3 edgeLight, uStateTint, uStateEmissive; uniform float uCloakAlpha; varying float vis; varying vec3 coat;\n'+shader.fragmentShader
       .replace('#include <color_fragment>',`#include <color_fragment>
         vec3 c=diffuseColor.rgb;
-        ${enemy?'if (c.b>c.r*1.75 && c.b>c.g*1.23 && c.b>.23 && coat.b<.15) c=vec3(c.b,c.r*.85,c.g*.65);':''}
-        diffuseColor.rgb=pow(max(vec3(0.),c),vec3(2.18));
+        diffuseColor.rgb=pow(max(vec3(0.),c),vec3(2.18))*uStateTint;
+        diffuseColor.a*=uCloakAlpha;
         float occlusion=.27+.73*smoothstep(.05,.97,vis);
         diffuseColor.rgb*=mix(vec3(.92,.96,1.)*occlusion,vec3(1.),.2);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(coat.g*.88,.18,.66);')
@@ -423,9 +449,10 @@ export function enamel(enemy,coated=false) {
         reflectedLight.indirectDiffuse*=occlusion;
         reflectedLight.indirectSpecular*=.19+.81*occlusion;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += diffuseColor.rgb * (coat.b*6.7+.046);
-        float edge=pow(clamp(1.0-dot(normal,normalize(vViewPosition)),0.,1.),3.);
+        totalEmissiveRadiance += diffuseColor.rgb * (coat.b*6.7+.046) + uStateEmissive;
         vec3 eye=normalize(vViewPosition);
+        float edge=pow(clamp(1.0-dot(normal,eye),0.,1.),3.);
+        ${enemy?'float crimsonRim=pow(max(1.0-abs(dot(normal,eye)),0.0),3.2); totalEmissiveRadiance += vec3(1.15,0.14,0.16)*crimsonRim;':''}
         vec3 ray=reflect(-eye,normal);
         float upper=smoothstep(.35,.42,ray.y+.18*ray.x)*(1.-smoothstep(.43,.58,ray.y+.18*ray.x));
         float sheen=pow(max(0.,dot(normal,normalize(eye+vec3(.38,.72,.5)))),86.);
@@ -746,6 +773,45 @@ export function effectSockets(byName){
     const tip=anchors.chest=new T.Object3D()
     tip.position.set(0,-.413,1.18)
     byName['ZGMF-X20A'].add(tip)
+  }else if(byName.Torso){
+    const tip=anchors.chest=new T.Object3D()
+    tip.position.set(0,.15,.65)
+    byName.Torso.add(tip)
+  }
+  // Register direct Contract v1 / Trio 3D weapon muzzle sockets when present.
+  const bindDirect=(tag,key)=>{
+    if(!byName[key])return
+    const a=new T.Object3D()
+    byName[key].add(a)
+    anchors[tag]=a
+  }
+  if(byName.RifleTip&&!anchors.gunR)bindDirect('gunR','RifleTip')
+  if(byName.RifleTip)bindDirect('rifleTip','RifleTip')
+  if(byName.CannonTip)bindDirect('cannonTip','CannonTip')
+  if(byName.CannonTipL){bindDirect('cannonTipL','CannonTipL');if(!anchors.railL)bindDirect('railL','CannonTipL')}
+  if(byName.CannonTipR){bindDirect('cannonTipR','CannonTipR');if(!anchors.railR)bindDirect('railR','CannonTipR')}
+  if(byName.PalmaL)bindDirect('palmaL','PalmaL')
+  if(byName.PalmaR)bindDirect('palmaR','PalmaR')
+  if(byName.SwordPoint)bindDirect('swordTip','SwordPoint')
+  if(byName.SwordBase)bindDirect('swordBase','SwordBase')
+  if(byName.BoomTipL)bindDirect('boomTipL','BoomTipL')
+  if(byName.BoomTipR)bindDirect('boomTipR','BoomTipR')
+  if(byName.BoomerangTip)bindDirect('boomerangTip','BoomerangTip')
+  if(byName.GrappleTip)bindDirect('grappleTip','GrappleTip')
+  if(byName.SaberTipL)bindDirect('saberTipL','SaberTipL')
+  if(byName.SaberTipR)bindDirect('saberTipR','SaberTipR')
+  if(byName.Eye1P)bindDirect('eye1P','Eye1P')
+  for(let i=0;i<10;i++){
+    if(byName['Tip'+i])bindDirect('podTip'+i,'Tip'+i)
+    if(byName['Tail'+i])bindDirect('podTail'+i,'Tail'+i)
+    if(byName['Pod'+i])bindDirect('pod'+i,'Pod'+i)
+    const side=i%2===0?'L':'R'
+    const tier=i>>1
+    if(byName['Tip'+i]&&!anchors['plume'+tier+side]&&tier<4)bindDirect('plume'+tier+side,'Tip'+i)
+  }
+  for(const s of ['A','B','C','D']){
+    if(byName['Spike0'+s])bindDirect('spike0'+s,'Spike0'+s)
+    if(byName['Spike1'+s])bindDirect('spike1'+s,'Spike1'+s)
   }
   return anchors
 }

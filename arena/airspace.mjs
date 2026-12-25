@@ -44,6 +44,7 @@ import { firstPerson } from './first-person.mjs'
 import { cockpit } from './cockpit.mjs'
 import { neon } from './neon.mjs'
 import { readRig } from './model.mjs'
+import { createUnitLoader } from './unit-loader.mjs'
 import { setSortBounds } from './sort-bounds.mjs'
 
 const safeSize=()=>[Math.max(1,innerWidth||0),Math.max(1,innerHeight||0)]
@@ -333,10 +334,13 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const rigLoadOpts={attempts:coarseMobile?3:4,delayMs:300,maxDelayMs:2000,jitterRatio:.2,timeoutMs:coarseMobile?18000:25000,timeoutScale:1.4,maxTimeoutMs:coarseMobile?30000:45000,hardTimeoutMs:coarseMobile?90000:120000,tag:'rig0'}
   const optionalRigOpts={attempts:2,delayMs:250,maxDelayMs:1500,jitterRatio:.2,timeoutMs:10000,timeoutScale:1.4,maxTimeoutMs:20000,hardTimeoutMs:60000}
   const rigUrls=Array.isArray(paths.rigs)?paths.rigs:[]
-  const rig0Url=rigUrls[0]??null
-  // Wave-1 parallel boot: start Freedom.bin (rig0), sky.ktx2, pavement.ktx2, clouds,
+  const requestedUnit=Number.isInteger(options?.unit)&&options.unit>=0?options.unit:0
+  const initialUnit=rigUrls[requestedUnit]?requestedUnit:0
+  const rig0Url=rigUrls[initialUnit]??rigUrls[0]??null
+  // Wave-1 parallel boot: start the player's selected initial rig, sky.ktx2, pavement.ktx2, clouds,
   // and WASM SIMD fetches concurrently WITH createArenaRenderer() instead of waiting
   // for WebGPU/WebGL2 renderer initialization to finish before hitting the network.
+  // Secondary unit .bin rigs remain strictly lazy on-demand via unit-loader.mjs!
   const prefetchedKtx2=new Map()
   const startKtx2Prefetch=url=>{
     if(!url||typeof fetch!=='function')return null
@@ -447,7 +451,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const trackBootAsset=p=>Promise.resolve(p).finally(bumpProgress)
   const hillsPromise=imagery(paths.ortho?.hills,true,'ortho_hills','hills').catch(()=>null)
   const playfieldPromise=imagery(paths.ortho?.playfield,false,'ortho_playfield','playfield').catch(()=>null)
-  const [sky,pavement,rig0,awaitedHills,awaitedPlayfield,volume,...optionalModels]=await Promise.all([
+  const [sky,pavement,rig0,awaitedHills,awaitedPlayfield,volume]=await Promise.all([
     trackBootAsset(skyWebpWave1||retryLoad(signal=>loadTextureWithKtx2Fallback({
       ktx2Url:paths.ktx2?.sky,
       webpUrl:paths.sky,
@@ -469,29 +473,25 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     trackBootAsset(rig0Wave1),
     deferOrthos?Promise.resolve(null):trackBootAsset(hillsPromise),
     deferOrthos?Promise.resolve(null):trackBootAsset(playfieldPromise),
-    trackBootAsset(loadCloudVolume),
-    ...rigUrls.slice(1).map((url,idx)=>{
-      if(!url)return null
-      const index=idx+1
-      return retryLoad((signal,touchProgress)=>readRig(url,signal,touchProgress),{...optionalRigOpts,tag:`rig${index}`})
-        .catch(error=>{console.warn('Optional rig load failed',index,error);return null})
-    })
+    trackBootAsset(loadCloudVolume)
   ])
+  const optionalModels=[]
   prefetchedKtx2.clear()
-  if(isWebGPU){
-    const upgradeRigModel=mdl=>{
-      const baseGeo=mdl?.lod?.[0]
-      if(!baseGeo)return
-      upgradeGeometryForWebGPU(baseGeo)
-      for(let i=1;i<mdl.lod.length;i++){
-        const g=mdl.lod[i]
-        if(!g||g===baseGeo)continue
-        for(const k of Object.keys(g.attributes))delete g.attributes[k]
-        for(const [k,attr] of Object.entries(baseGeo.attributes))g.setAttribute(k,attr)
-        g.userData._wgUpgraded=baseGeo.userData._wgUpgraded
-        g.userData._wgUpgradedSig=baseGeo.userData._wgUpgradedSig
-      }
+  const upgradeRigModel=mdl=>{
+    if(!isWebGPU)return
+    const baseGeo=mdl?.lod?.[0]
+    if(!baseGeo)return
+    upgradeGeometryForWebGPU(baseGeo)
+    for(let i=1;i<mdl.lod.length;i++){
+      const g=mdl.lod[i]
+      if(!g||g===baseGeo)continue
+      for(const k of Object.keys(g.attributes))delete g.attributes[k]
+      for(const [k,attr] of Object.entries(baseGeo.attributes))g.setAttribute(k,attr)
+      g.userData._wgUpgraded=baseGeo.userData._wgUpgraded
+      g.userData._wgUpgradedSig=baseGeo.userData._wgUpgradedSig
     }
+  }
+  if(isWebGPU){
     if(rig0?.lod?.length){
       const baseGeo=rig0.lod[0]
       if(baseGeo)upgradeRigModel(rig0)
@@ -501,7 +501,15 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   let airspaceDisposed=false
   let hills=awaitedHills
   let playfield=awaitedPlayfield
-  const models=[rig0,...optionalModels]
+  const models=new Array(Math.max(4,rigUrls.length)).fill(null)
+  models[initialUnit]=rig0
+  const unitLoader=createUnitLoader({
+    rigUrls,
+    models,
+    loadRig:(url,idx)=>retryLoad((signal,touchProgress)=>readRig(url,signal,touchProgress),{...optionalRigOpts,tag:`rig${idx}`}),
+    onUpgrade:mdl=>upgradeRigModel(mdl),
+    onError:(idx,error)=>console.warn('Optional rig load failed',idx,error)
+  })
   onStage?.('scene')
   // Let the browser paint the loader between CPU-heavy geometry batches.
   // Timers also make progress while the tab is offscreen.
@@ -616,7 +624,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const traffic=boats(scene,{coarseMobile})
   freezeStaticSlice(staticBoatsStartIdx)
   const clouds=rain(scene)
-  const fleet=formation(scene,models,{coarseMobile})
+  const fleet=formation(scene,models,{coarseMobile,ensureUnit:unitLoader.ensureUnit,getUnitAsset:unitLoader.getUnitAsset})
   const registerAim=aimRegistered(fleet)
   const motion=new T.Vector3()
   const emission=armamentOptics(scene,fleet.pilot)
@@ -823,7 +831,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     if(computeFx.active)computeFx.update(renderer,dt)
     const before=track.index
     track.update(clock,dt,camera,weather,state,me)
-    pod.update(inside&&cockpitConsole,clock,dt,camera,weather,actor,cues,settings.reduced,models[me.role]?me.role:0,state,track.active)
+    pod.update(inside&&cockpitConsole,clock,dt,camera,weather,actor,cues,settings.reduced,models[me.unit??me.role]?(me.unit??me.role):initialUnit,state,track.active)
     if(track.active&&track.index>before)events.push({type:'gate',index:track.index,finish:track.finish})
     spray.update(clock,dt,camera,weather,state,me,events)
     ocean.impacts?.(events)
@@ -1002,9 +1010,9 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     try{
       // Upload models[0..3].lod[0..3] index buffers (s1/s2/s3) during Hangar warmup instead
       // of triggering writeBuffer + geometry setup on Clash Frame 1 or online rival spawn.
-      if(seated?.mesh&&models[0]?.lod){
+      if(seated?.mesh&&models[initialUnit]?.lod){
         for(const lvl of [0,1,2,3]){
-          const g=models[0].lod[lvl]
+          const g=models[initialUnit].lod[lvl]
           if(!g||g===seated.mesh.geometry)continue
           const m=new T.SkinnedMesh(g,seated.mesh.material)
           m.bind(seated.mesh.skeleton,seated.mesh.bindMatrix)
@@ -1111,9 +1119,9 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     try{
       // Include models[0..3].lod[0..3] + combat/WOL VFX + all reflective hidden/zero-count
       // scene objects (e.g. Harbour scud) in ocean mirror precompilation while skipping noReflection subtrees.
-      if(seated?.mesh&&models[0]?.lod){
+      if(seated?.mesh&&models[initialUnit]?.lod){
         for(const lvl of [0,1,2,3]){
-          const g=models[0].lod[lvl]
+          const g=models[initialUnit].lod[lvl]
           if(!g||g===seated.mesh.geometry)continue
           const m=new T.SkinnedMesh(g,seated.mesh.material)
           m.bind(seated.mesh.skeleton,seated.mesh.bindMatrix)
@@ -1297,10 +1305,10 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
       const extraWarmMeshes=[]
       if(coarseMobile){
-        if(models[0]?.lod?.[0]&&!isWebGPU)models[0].lod[0].setIndex(null)
+        if(models[initialUnit]?.lod?.[0]&&!isWebGPU)models[initialUnit].lod[0].setIndex(null)
         if(seated?.mesh){
           for(const lvl of [2,3]){
-            const g=models[0]?.lod?.[lvl]
+            const g=models[initialUnit]?.lod?.[lvl]
             if(!g)continue
             if(!g.boundingSphere)try{g.computeBoundingSphere()}catch{}
             const m=new T.SkinnedMesh(g,seated.mesh.material)
@@ -1558,6 +1566,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   }
   function dispose(){
     airspaceDisposed=true
+    unitLoader.dispose()
     prefetchedKtx2.clear()
     wings?.reset?.()
     fx.clear?.()
@@ -1601,6 +1610,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   }
   if(typeof window==='object'&&window)window.__arenaEngine=engineInfo
   return {draw,reset,recoverContext,dispose,prepareFlight,prepareFlightAsync,track,angles,resize,quality,scene,camera,get photo(){return hills},cycle:flight.cycle,renderer,degraded,
+    ensureUnit:unitLoader.ensureUnit,getUnitAsset:unitLoader.getUnitAsset,unitLoader,
     backend,isWebGPU,optics,computeFx,engineInfo,
     pendingUploads:pacer.pendingCount,noteEvent:pacer.noteEvent,
     get drsScale(){return drs.scale},get drsTargetHz(){return drs.targetHz},

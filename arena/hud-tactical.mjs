@@ -5,6 +5,12 @@ import {pingColor} from './country-flag.mjs'
 import {translate} from './locale-translate.mjs'
 import {normalizeLocale} from './locale.mjs'
 import {SHIELD_BREAK_COOLDOWN} from './sim-defense.mjs'
+import {isValidPlayableUnit, resolveUnitChassis} from './unit-kit-resolver.mjs'
+
+const UNIT_BADGES = ['SF', 'DES', 'IJ', 'LEG']
+function unitShortTag(uid) {
+  return isValidPlayableUnit(uid) ? (resolveUnitChassis(uid)?.shortTag || UNIT_BADGES[uid] || 'SF') : 'SF'
+}
 
 const resolveHudLang = (zhOrLang) => typeof zhOrLang === 'string' ? (normalizeLocale(zhOrLang) || 'en') : (zhOrLang ? 'zh-HK' : 'en')
 
@@ -439,14 +445,29 @@ export function drawKillFeed(g, feed, pad, feedY, me, state, t, zh = false, opts
     }
     const fontSize = compact ? 11.5 : 13
     const iconX = baseX + Math.round(w * 0.5)
-    const nameBudget = Math.max(46, Math.round(w * 0.5) - 24)
+    const kUnit = Number.isInteger(item.killerUnit) ? item.killerUnit : (state?.players?.[item.killerId]?.unit ?? 0)
+    const vUnit = Number.isInteger(item.victimUnit) ? item.victimUnit : (state?.players?.[item.victimId]?.unit ?? 0)
+    const showBadges = Boolean(opts?.showUnitBadges || kUnit > 0 || vUnit > 0)
+    const badgeGap = showBadges ? (compact ? 22 : 26) : 0
+    const nameBudget = Math.max(36, Math.round(w * 0.5) - 24 - badgeGap)
     g.font = `700 ${fontSize}px Drive, "PingFang HK", sans-serif`
     const kLabel = killerMe ? `${youText}` : clipFeedName(g, item.name, nameBudget)
     const vLabel = victimMe ? `${youText}` : clipFeedName(g, item.target, nameBudget)
-    type(g, kLabel, iconX - 18, y + rowH / 2 + 0.5, fontSize, killerColor, 'right', nameBudget, killerMe)
-    const mark = weaponMark(item.weapon || 2, item.killerRole ?? 0, code)
+    if (showBadges) {
+      const kTag = unitShortTag(kUnit)
+      const vTag = unitShortTag(vUnit)
+      const bW = compact ? 20 : 23
+      const bH = compact ? 13 : 14
+      const by = y + (rowH - bH) / 2
+      glass(g, iconX - 18 - bW, by, bW, bH, 4, kUnit === 1 ? 'rgba(255,112,86,0.22)' : kUnit === 2 ? 'rgba(244,98,154,0.22)' : 'rgba(70,196,255,0.20)', 'rgba(255,255,255,0.28)', false)
+      type(g, kTag, iconX - 18 - bW / 2, y + rowH / 2 + 0.5, compact ? 8 : 8.5, '#eef9ff', 'center', bW - 2, true)
+      glass(g, iconX + 18, by, bW, bH, 4, vUnit === 1 ? 'rgba(255,112,86,0.22)' : vUnit === 2 ? 'rgba(244,98,154,0.22)' : 'rgba(70,196,255,0.20)', 'rgba(255,255,255,0.28)', false)
+      type(g, vTag, iconX + 18 + bW / 2, y + rowH / 2 + 0.5, compact ? 8 : 8.5, '#eef9ff', 'center', bW - 2, true)
+    }
+    type(g, kLabel, iconX - 18 - badgeGap, y + rowH / 2 + 0.5, fontSize, killerColor, 'right', nameBudget, killerMe)
+    const mark = weaponMark(item.weapon || 2, item.killerRole ?? 0, code, kUnit, item.killerForm ?? 0, item.killerSlot ?? 1, item.killerAltMask ?? 0)
     glyph(g, mark.icon, iconX, y + rowH / 2, compact ? 18 : 21, accent || '#e6f4fc')
-    type(g, vLabel, iconX + 18, y + rowH / 2 + 0.5, fontSize, victimColor, 'left', nameBudget, victimMe)
+    type(g, vLabel, iconX + 18 + badgeGap, y + rowH / 2 + 0.5, fontSize, victimColor, 'left', nameBudget, victimMe)
   }
   g.restore()
 }
@@ -1342,4 +1363,117 @@ export function drawMiniRoster(g, rightX, topY, maxBottom, viewW, state, me, opt
     g.drawImage(rosterCacheCanvas, rightX - cardW * s - 2 * s, topY - 2 * s, (cardW + 4) * s, (cardH + 4) * s)
   }
   return {left: rightX - cardW * s, top: topY, right: rightX, bottom: topY + cardH * s}
+}
+
+// Crimson WARNING // MAP CANNON banner triggered by 'mapWarn' telegraph events.
+export function drawMapCannonWarning(g, w, h, warn, t, zh = false, reduced = false) {
+  if (!warn || !Number.isFinite(warn.at)) return false
+  const dur = Math.max(0.5, Number(warn.duration) || 1.1)
+  const age = t - warn.at
+  if (age < 0 || age >= dur) return false
+  const pulse = reduced ? 0.9 : 0.65 + 0.35 * Math.abs(Math.sin(t * 16))
+  const alpha = Math.min(clamp(age / 0.08, 0, 1), clamp((dur - age) / 0.25, 0, 1))
+  if (alpha <= 0.01) return false
+  const code = resolveHudLang(zh)
+  const label = translate('WARNING // MAP CANNON', '警告 // 地圖砲照射', code)
+  const bw = Math.min(w - 28, 320)
+  const bh = 36
+  const x0 = w / 2 - bw / 2
+  const y0 = Math.round(h * 0.24)
+  g.save()
+  g.globalAlpha = alpha
+  glass(g, x0, y0, bw, bh, 18, `rgba(92,14,18,${(0.76 + 0.14 * pulse).toFixed(3)})`, `rgba(255,96,84,${(0.68 + 0.3 * pulse).toFixed(3)})`, true)
+  type(g, label, w / 2, y0 + bh / 2 + 0.5, 13.5, '#ffe4e0', 'center', bw - 26, true)
+  g.restore()
+  return true
+}
+
+// Red directional warning chevron pointing toward an enemy Group Barrage ('ultThreat').
+export function drawUltThreatChevron(g, w, h, threat, me, t, zh = false, reduced = false) {
+  if (!threat || !me || !Number.isFinite(threat.at)) return false
+  const dur = Math.max(0.5, Number(threat.duration) || 2.0)
+  const age = t - threat.at
+  if (age < 0 || age >= dur) return false
+  const dx = (threat.x ?? me.x) - me.x
+  const dz = (threat.z ?? me.z) - me.z
+  const dist = Math.hypot(dx, dz)
+  const worldAngle = dist > 0.5 ? Math.atan2(dx, -dz) : 0
+  const rel = worldAngle - (me.yaw || 0)
+  const r = Math.min(w, h) * 0.22
+  const cx = w / 2 + Math.sin(rel) * r
+  const cy = h / 2 - Math.cos(rel) * r
+  const alpha = Math.min(clamp(age / 0.1, 0, 1), clamp((dur - age) / 0.35, 0, 1))
+  const pulse = reduced ? 0.9 : 0.6 + 0.4 * Math.sin(t * 14)
+  const code = resolveHudLang(zh)
+  g.save()
+  g.globalAlpha = alpha
+  g.translate(cx, cy)
+  g.rotate(rel)
+  if (g.beginPath && g.moveTo && g.lineTo && g.fill) {
+    g.beginPath()
+    g.moveTo(0, -14)
+    g.lineTo(12, 8)
+    g.lineTo(0, 2)
+    g.lineTo(-12, 8)
+    g.closePath()
+    g.fillStyle = `rgba(255,78,66,${(0.75 + 0.22 * pulse).toFixed(3)})`
+    g.fill()
+  }
+  g.rotate(-rel)
+  type(g, translate('EX INCOMING', '敵方必殺', code), 0, 22, 10, '#ffb4aa', 'center', 90, true)
+  g.restore()
+  return true
+}
+
+// Brief spark callout displayed when two opposing melee swings clash ('clash').
+export function drawMeleeClashSpark(g, w, h, age, zh = false, reduced = false) {
+  if (!(age >= 0 && age < 0.55)) return false
+  const alpha = clamp(1 - age / 0.55, 0, 1)
+  const scale = reduced ? 1 : 0.9 + 0.35 * clamp(1 - age / 0.14, 0, 1)
+  const code = resolveHudLang(zh)
+  const label = translate('CLASH!', '拼刀！', code)
+  const cx = w / 2
+  const cy = Math.round(h * 0.42)
+  g.save()
+  g.globalAlpha = alpha
+  g.translate(cx, cy)
+  g.scale(scale, scale)
+  glass(g, -64, -18, 128, 36, 18, 'rgba(28,44,68,0.72)', 'rgba(255,222,126,0.92)', true)
+  if (!reduced && g.beginPath && g.moveTo && g.lineTo && g.stroke) {
+    g.strokeStyle = 'rgba(255,232,148,0.88)'
+    g.lineWidth = 2
+    g.beginPath()
+    g.moveTo(-46, -12); g.lineTo(-30, 0); g.lineTo(-46, 12)
+    g.moveTo(46, -12); g.lineTo(30, 0); g.lineTo(46, 12)
+    g.stroke()
+  }
+  type(g, label, 0, 0.5, 16, '#fff4cf', 'center', 96, true)
+  g.restore()
+  return true
+}
+
+// Compact active Team-Up Synergy micro-pill (ETERNAL PAIR / ZAFT ACE).
+export function drawTeamUpPill(g, x, y, teamUps, me, zh = false, scale = 1) {
+  if (!teamUps || !me) return null
+  const entry = teamUps.byPlayer?.[me.id] || teamUps.byTeam?.[String(me.team)] || null
+  const list = entry?.teamUps
+  if (!Array.isArray(list) || list.length === 0) return null
+  const code = resolveHudLang(zh)
+  const labels = list.map(tu => {
+    const en = tu.label?.en || tu.id
+    const zhTxt = tu.label?.zh || en
+    return translate(en, zhTxt, code)
+  })
+  const text = `✦ ${labels.join(' · ')}`
+  const s = Number.isFinite(scale) && scale > 0 ? scale : 1
+  g.font = '800 10.5px Drive, "PingFang HK", sans-serif'
+  const w = Math.max(92, Math.ceil(g.measureText ? g.measureText(text).width : text.length * 7) + 20)
+  const h = 21
+  g.save()
+  g.translate(x, y)
+  if (s !== 1) g.scale(s, s)
+  glass(g, 0, 0, w, h, h / 2, 'rgba(32,26,64,0.68)', 'rgba(255,214,104,0.78)', true)
+  type(g, text, w / 2, h / 2 + 0.5, 10.5, '#ffeaa0', 'center', w - 12, true)
+  g.restore()
+  return { left: x, top: y, right: x + w * s, bottom: y + h * s }
 }

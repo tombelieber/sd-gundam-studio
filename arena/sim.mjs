@@ -4,12 +4,24 @@ import { clashBounds } from './clash-site.mjs'
 import { clashSpawn } from './clash-spawn.mjs'
 import { relayAt } from './relay.mjs'
 import { recordHistory } from './sim-aim.mjs'
-import { arm, prepareWeapon, resolveHits, stepAutoHeal, updateWeapon } from './sim-combat.mjs'
+import {
+  applyUnitSwap,
+  arm,
+  prepareWeapon,
+  resetUltForNewPilot,
+  resolveHits,
+  resolveMeleeClashes,
+  stepAutoHeal,
+  stepDownValue,
+  updateWeapon
+} from './sim-combat.mjs'
 import { control, duration } from './sim-control.mjs'
 import { resetShield, stepShield } from './sim-defense.mjs'
 import { move, resetMotion, separate } from './sim-flight.mjs'
 import { clearOwnerEntities, ensureCombat2Containers, stepDragoonPods, stepProjectiles } from './sim-projectiles.mjs'
 import { resolveStructures } from './sim-structures.mjs'
+import { evaluateTeamUps } from './team-up.mjs'
+import { isValidPlayableUnit, resolveUnitChassis } from './unit-kit-resolver.mjs'
 import { stepCollapseHazards } from './collapse-hazards.mjs'
 import { stepDominoes } from './domino-cascade.mjs'
 import { pilotInsideChunk } from './impact-support.mjs'
@@ -79,7 +91,12 @@ function stepSoloDynamicRespawn(state) {
 }
 
 export { pickTarget, recordHistory, rewindPos, setPilotLag } from './sim-aim.mjs'
-export { autoHealDelay, autoHealRate, cooldowns } from './sim-combat.mjs'
+export { applyUnitSwap, autoHealDelay, autoHealRate, cooldowns } from './sim-combat.mjs'
+export { evaluateTeamUps } from './team-up.mjs'
+
+function refreshTeamUps(state) {
+  state.teamUps = evaluateTeamUps(state.players.filter(p => p && !p.vacant), { isFfa: Boolean(state.pvp) })
+}
 
 const callsigns = ['Comet', 'Bastion', 'Iris', 'Echo', 'Kodiak', 'Nova', 'Talon', 'Sol', 'Vega', 'Flint']
 const roles = [0, 1, 2, 0, 1]
@@ -92,25 +109,49 @@ function zoneAt(state) {
 }
 
 function initHiddenTimers(p) {
-  for (const key of ['boostOverheatUntil', 'staggerUntil', 'evadeUntil', 'shieldCooldownUntil', 'lastShieldHitAt']) {
+  const hidden = {
+    boostOverheatUntil: 0,
+    staggerUntil: 0,
+    evadeUntil: 0,
+    shieldCooldownUntil: 0,
+    lastShieldHitAt: -100,
+    downValue: 0,
+    lastDownHitAt: -100,
+    knockdownUntil: 0,
+    hitStopUntil: 0,
+    exLockedBy: -1,
+    exLockedTarget: -1,
+    altMask: 0,
+    pendingUnit: null,
+    guardCounterUntil: 0,
+    unitForm: 'heavy',
+    ultActive: false
+  }
+  for (const [key, initVal] of Object.entries(hidden)) {
     if (!Object.getOwnPropertyDescriptor(p, key)) {
-      Object.defineProperty(p, key, { value: key === 'lastShieldHitAt' ? -100 : 0, writable: true, enumerable: false, configurable: true })
-    } else {
-      p[key] = key === 'lastShieldHitAt' ? -100 : 0
+      Object.defineProperty(p, key, { value: initVal, writable: true, enumerable: false, configurable: true })
+    } else if (key !== 'altMask' && key !== 'pendingUnit' && key !== 'unitForm') {
+      p[key] = initVal
     }
   }
 }
 
 function deploy(p, zone, now = 0) {
   const side = p.team ? -1 : 1
+  const validUnit = isValidPlayableUnit(p.unit) ? p.unit : 0
   initHiddenTimers(p)
   Object.assign(p, {
     x: lanes[p.id % 5] * side, y: 0, z: 53 * side, vx: 0, vy: 0, vz: 0,
     yaw: p.team ? Math.PI : 0, pitch: 0, hp: p.maxHp, boost: 100,
-    ammo: 6, maxAmmo: 6, weapon: 5, target: -1, respawn: 0, shield: 0, invuln: 2, dashing: false,
+    ammo: 6, maxAmmo: 6, weapon: validUnit > 0 ? 1 : 5, target: -1, respawn: 0, shield: 0, invuln: 2, dashing: false,
+    unit: validUnit,
     passiveShield: p.passiveShield !== false, dragoonMode: p.dragoonMode ?? 0,
     dragoonSwarmLeft: 0, dragoonSwarmCd: 0, dragoonSwarmCdMax: 10,
     mobilityMode: 0, overdrive: 0, ultWindup: 0, ultWavesLeft: 0,
+    downValue: 0, lastDownHitAt: -100, knockdownUntil: 0, hitStopUntil: 0,
+    exLockedBy: -1, exLockedTarget: -1,
+    altMask: p.altMask ?? 0,
+    pendingUnit: isValidPlayableUnit(p.pendingUnit) ? p.pendingUnit : null,
     boostOverheat: 0, boostOverheated: false,
     weaponOverheat: 0, weaponOverheated: false,
     stagger: 0, evade: 0,
@@ -128,9 +169,10 @@ function deploy(p, zone, now = 0) {
   return p
 }
 
-function pilot(id, bot, zone, role = roles[id % 5], name = callsigns[id] ?? ('Pilot ' + (id + 1)), now = 0) {
+function pilot(id, bot, zone, role = roles[id % 5], name = callsigns[id] ?? ('Pilot ' + (id + 1)), now = 0, unit = 0) {
+  const validUnit = isValidPlayableUnit(unit) ? unit : 0
   return deploy({
-    id, team: id < 5 ? 0 : 1, role, bot, name, maxHp: armor[role],
+    id, team: id < 5 ? 0 : 1, role, bot, name, unit: validUnit, maxHp: armor[role],
     skill: 0, sp: 0, kills: 0, deaths: 0, assists: 0, damage: 0, healing: 0
   }, zone, now)
 }
@@ -155,12 +197,14 @@ export function createMatch(mode, seed = Math.random(), seats = 10) {
     ...(mode === 'clash' && { clash: true, airspace }),
     ...(shared && { shared: true, pvp: mode === 'pvp', airspace }),
     players: shared ? Array.from({ length: count }, (_, id) => emptySeat(id)) :
-      flight ? [pilot(0, false)] : callsigns.map((_, id) => pilot(id, true, zone))
+      flight ? [pilot(0, false, undefined, undefined, undefined, 0, 0)] : callsigns.map((_, id) => pilot(id, true, zone, undefined, undefined, 0, 0)),
+    teamUps: { active: [], byTeam: {}, byPlayer: {} }
   }
   ensureCombat2Containers(state)
   if (state.clash) {
     for (const p of state.players) clashSpawn(p, state)
   }
+  refreshTeamUps(state)
   return state
 }
 
@@ -214,17 +258,25 @@ function replace(state, p) {
   return p
 }
 
-export function join(state, id, role, name) {
+export function join(state, id, role, name, unit = 0) {
   if (!state.players[id] || !Number.isInteger(id)) throw new RangeError('Invalid seat')
   if (![0, 1, 2].includes(role)) throw new RangeError('Invalid role')
-  return replace(state, pilot(id, false, zoneAt(state), role, name || 'Pilot', state.time))
+  const validUnit = isValidPlayableUnit(unit) ? unit : 0
+  const created = pilot(id, false, zoneAt(state), role, name || 'Pilot', state.time, validUnit)
+  resetUltForNewPilot(created)
+  const out = replace(state, created)
+  refreshTeamUps(state)
+  return out
 }
 
 export function leave(state, id) {
   if (!state.players[id] || !Number.isInteger(id)) throw new RangeError('Invalid seat')
   clearOwnerEntities(state, id)
-  if (state.shared) return replace(state, emptySeat(id))
-  return replace(state, pilot(id, true, zoneAt(state), undefined, undefined, state.time))
+  const out = state.shared
+    ? replace(state, emptySeat(id))
+    : replace(state, pilot(id, true, zoneAt(state), undefined, undefined, state.time, 0))
+  refreshTeamUps(state)
+  return out
 }
 
 function event(state, p, type) {
@@ -245,11 +297,16 @@ function tick(state, inputs, dt) {
     const p = players[i]
     commands[p.id] = inputs[p.id] ?? (p.bot && p.hp > 0 ? botInput(state, p, dt) : EMPTY_INPUT)
   }
+  let rosterChanged = false
   for (const p of players) {
     if (p.vacant) continue
     if (!p.hp) {
       p.respawn = Math.max(0, p.respawn - dt)
       if (p.respawn > 1e-8) continue
+      if (isValidPlayableUnit(p.pendingUnit)) {
+        applyUnitSwap(state, p, p.pendingUnit)
+        rosterChanged = true
+      }
       deploy(p, zoneAt(state), state.time)
       if (state.shared) launchFlight(state, p)
       if (state.clash) clashSpawn(p, state)
@@ -257,13 +314,34 @@ function tick(state, inputs, dt) {
       if (state.shared || state.relay || state.clash) commands[p.id] = EMPTY_INPUT
       event(state, p, 'spawn')
     }
-    const flags = move(p, commands[p.id], dt, state.flight && !state.pvp, state.damageChunks, state.airspace, state.time, !!state.pvp)
+    const locked = (p.exLockedBy ?? -1) >= 0 || (p.exLockedTarget ?? -1) >= 0 ||
+      (p.knockdownUntil ?? 0) > state.time || (p.hitStopUntil ?? 0) > state.time
+    const moveCmd = locked ? { yaw: p.yaw, pitch: p.pitch } : commands[p.id]
+    const prevVx = p.vx, prevVz = p.vz
+    const flags = move(p, moveCmd, dt, state.flight && !state.pvp, state.damageChunks, state.airspace, state.time, !!state.pvp)
+    // Apply subtle unit chassis flight personality (8-12% for non-SF units).
+    if (!locked && (p.unit ?? 0) > 0) {
+      const mod = resolveUnitChassis(p.unit)?.mobilityMod
+      if (mod) {
+        const accel = p.mobilityMode === 1 ? (mod.wolTopSpeed ?? 1) : (mod.dashAccel ?? 1)
+        if (accel !== 1 && (p.dashing || flags & 1)) {
+          p.vx = prevVx + (p.vx - prevVx) * accel
+          p.vz = prevVz + (p.vz - prevVz) * accel
+        }
+      }
+    }
+    // Apply Eternal Pair Team-Up boost regen bonus (team modes only).
+    const boostMult = state.teamUps?.byPlayer?.[p.id]?.mods?.boostRegenMult ?? 1
+    if (boostMult > 1 && !p.dashing && p.boost < 100 && p.hp > 0) {
+      p.boost = Math.min(100, p.boost + 34 * (boostMult - 1) * dt)
+    }
     if (flags & 1) event(state, p, 'dash')
     if (flags & 2) event(state, p, 'land')
     if (flags & 4) state.events.push({ type: 'overheat', id: p.id, target: -1, x: p.x, y: p.y + 1.6, z: p.z, combo: 0 })
     p.stagger = Math.max(0, (p.staggerUntil ?? 0) - state.time)
     stepShield(p, state.time, dt)
   }
+  if (rosterChanged) refreshTeamUps(state)
   if (!state.shared || state.pvp) separate(state.players, state.damageChunks, state.airspace)
   recordHistory(state)
   const strikes = [], impacts = []
@@ -271,7 +349,9 @@ function tick(state, inputs, dt) {
   for (const p of state.players) updateWeapon(state, p, commands[p.id], strikes, impacts, dt)
   stepProjectiles(state, dt, strikes, impacts)
   stepDragoonPods(state, dt, strikes, impacts)
+  resolveMeleeClashes(state)
   resolveHits(state, strikes)
+  stepDownValue(state, dt)
   stepAutoHeal(state, dt)
   resolveStructures(state, impacts)
   stepCollapseHazards(state, dt)

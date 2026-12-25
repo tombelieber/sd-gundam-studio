@@ -15,7 +15,36 @@ const guns = {
 const returnStroke = ['backhand', 'glance', .35]
 const finalStroke = ['scythe', 'rupture', -.22]
 const fallback = { slash: 1, shot: 2, missile: 3, burst: 4 }
+const trioMuzzles = {
+  1: {
+    1: ['shot', 'confirm', .24],
+    2: ['linked', 'punchThrough', 0],
+    3: ['slash', 'cleave', -.18],
+    4: ['core', 'coreHit', 0],
+    5: ['sidearm', 'sideHit', -.32],
+    6: ['burst', 'collapse', 0]
+  },
+  2: {
+    1: ['shot', 'confirm', .24],
+    2: ['rails', 'railHit', 0],
+    3: ['slash', 'cleave', .22],
+    4: ['sidearm', 'sideHit', -.28],
+    5: ['sidearm', 'sideHit', -.34],
+    6: ['missile', 'concuss', 0]
+  },
+  3: {
+    1: ['shot', 'confirm', .22],
+    2: ['missile', 'concuss', 0],
+    3: ['slash', 'cleave', .18],
+    4: ['remoteGun', 'arcHit', 0],
+    5: ['remoteGun', 'arcHit', 0],
+    6: ['core', 'coreHit', 0]
+  }
+}
 export function muzzle(event) {
+  if (event?.unit > 0 && trioMuzzles[event.unit]?.[event.weapon]) {
+    return trioMuzzles[event.unit][event.weapon]
+  }
   const kind = fallback[event.type]
   if (!kind) return null
   if (kind === 1 && event.combo === 2) return returnStroke

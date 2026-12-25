@@ -17,6 +17,7 @@ function record() {
   return {
     type:'',age:0,life:0,id:0,target:-1,seed:0,combo:1,amount:0,enemy:false,local:false,self:false,
     weapon:2,hand:0,guard:0,first:0,limit:0,rank:0,division:1,blocked:false,crit:false,backCrit:false,scoped:false,
+    range:140,radius:4.5,
     surface:false,markLimit:2,ground:0,arrived:false,ports:Array.from({length:13},V),
     to:V(),body:V(),right:V(),forward:V(),normal:V(),
   }
@@ -36,7 +37,7 @@ export function effects(scene,getAnchor,optics) {
   const pool=Array.from({length:160},record)
   const left=new Uint8Array(MAX_SEATS)
   const counts=new Uint16Array(MAX_SEATS*2),assigned=new Uint16Array(MAX_SEATS*2)
-  const camFwd=V()
+  const camFwd=V(),anchorScratch=V()
   const fracturePts=[]
   let lastCameraPos=null
   let serial=0,cursor=0
@@ -177,6 +178,22 @@ export function effects(scene,getAnchor,optics) {
     }
     if(type==='spawn'&&id>=0&&id<MAX_SEATS)left[id]=0
     if(type==='capture')e.to.y+=.16
+    if(type==='mapWarn'){
+      e.forward.set(
+        event.dx??Math.sin(p.yaw||0),
+        event.dy??Math.sin(p.pitch||0),
+        event.dz??-Math.cos(p.yaw||0)
+      ).normalize()
+      e.range=event.range||140
+      e.radius=event.radius||4.5
+      e.life=event.duration||lifespan.mapWarn
+      const muzzlePos=getAnchor?.(id,'cannonTip',anchorScratch)||getAnchor?.(id,'rifleTip',anchorScratch)
+      if(muzzlePos)e.body.copy(muzzlePos)
+    }
+    if(type==='mapFire'){
+      const muzzlePos=getAnchor?.(id,'cannonTip',anchorScratch)||getAnchor?.(id,'rifleTip',anchorScratch)
+      if(muzzlePos)e.body.copy(muzzlePos)
+    }
     if(type==='slash'&&e.body.distanceToSquared(e.to)>.01)e.forward.subVectors(e.to,e.body).normalize()
 
     if(emitter(type)){
@@ -392,7 +409,7 @@ export function effects(scene,getAnchor,optics) {
         const handled=optics?.paint(e,e.age,source,getAnchor)
         // Scoped shots use the Studio 3D volumetric `veil` shader for primary discharge
         // (0..0.74s) AND add the world-locked 3D ionized wake for remote/lingering visibility.
-        if(!handled||e.scoped||(e.type==='slash'&&!cockpit))paint[e.type](e,e.age,source,camera,!!handled)
+        if(!handled||e.scoped||(e.type==='slash'&&!cockpit))paint[e.type]?.(e,e.age,source,camera,!!handled)
         else if(e.type==='burst')paint.wings?.(e,e.age,getAnchor)
         if(e.surface||e.previewHit){
           const elapsed=e.age-arsenal[e.weapon].flight

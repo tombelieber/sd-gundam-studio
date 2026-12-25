@@ -857,5 +857,19 @@ export const JA_DICT = {
   'This in-app browser could not start 3D graphics.': 'このアプリ内ブラウザでは3Dグラフィックを起動できませんでした。',
   'Tap ••• or Share → Open in Safari, or copy the link below.': '右上の「•••」または共有 → Safariで開くか、下のリンクをコピーしてください。',
   'Tap Open in Chrome below, or copy the link to open in Chrome.': '下の「Chromeで開く」をタップするか、リンクをコピーしてChromeで開いてください。',
-  'Open this page in Safari or Chrome for full 3D support.': '完全な3D表示には Safari または Chrome でこのページを開いてください。'
+  'Open this page in Safari or Chrome for full 3D support.': '完全な3D表示には Safari または Chrome でこのページを開いてください。',
+  'Destiny': 'デスティニー',
+  'Infinite Justice': 'インフィニットジャスティス',
+  'Legend': 'レジェンド',
+  'Mobile suits': '機体選択',
+  'Switch mobile suit': '機体切替',
+  'Switched mobile suit': '機体を切り替えました',
+  'Switched mobile suit (≤15% Ult retained)': '機体を切替（必殺ゲージ≤15%維持）',
+  '≤15% Ult retained': '必殺≤15%維持',
+  'Instant swap': '即時切替',
+  'WARNING // MAP CANNON': '警告 // マップ兵器照射',
+  'EX INCOMING': '敵必殺技接近',
+  'CLASH!': '鍔迫り合い！',
+  'ETERNAL PAIR': 'エターナル連携',
+  'ZAFT ACE': 'ザフト・エース'
 }

@@ -2,6 +2,7 @@ import { obstruction } from './map.mjs'
 import { center, traceSniper } from './sim-aim.mjs'
 import { normalizeLocale } from './locale.mjs'
 import { translate } from './locale-translate.mjs'
+import { isValidPlayableUnit, resolveActiveWeaponSpec } from './unit-kit-resolver.mjs'
 
 const resolveScopeLang = (zhOrLang) => typeof zhOrLang === 'string' ? (normalizeLocale(zhOrLang) || 'en') : (zhOrLang ? 'zh-HK' : 'en')
 
@@ -35,11 +36,18 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x))
 const lerp = (a, b, t) => a + (b - a) * t
 const damp = (a, b, lambda, dt) => lerp(a, b, 1 - Math.exp(-lambda * Math.max(0, dt)))
 
+export function pilotHasSniperScope(pilot, curWeapon = pilot?.weapon) {
+  if (!pilot || curWeapon !== SNIPER_WEAPON) return false
+  if (!isValidPlayableUnit(pilot.unit) || pilot.unit === 0) return true
+  const spec = resolveActiveWeaponSpec(pilot.unit, pilot.mobilityMode ? 1 : 0, 2, pilot.altMask || 0)
+  return Boolean(spec?.scope || spec?.behavior === 'hitscan-sniper')
+}
+
 export function isSniperActive(pilot, input) {
   return Boolean(
     pilot &&
     pilot.hp > 0 &&
-    pilot.weapon === SNIPER_WEAPON &&
+    pilotHasSniperScope(pilot) &&
     !pilot.stow &&
     !pilot.guard &&
     !pilot.dashing &&

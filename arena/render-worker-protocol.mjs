@@ -19,11 +19,12 @@ export const MSG = Object.freeze({
   DISPOSE: 'dispose',
   PREPARE_FLIGHT: 'prepare-flight',
   PREPARE_FLIGHT_DONE: 'prepare-flight-done',
+  UNIT_READY: 'unit-ready',
 })
 
 // Frame header Float32 layout (28 floats = 112 bytes).
 export const FRAME_HEADER_FLOATS = 28
-export const PLAYER_STRIDE = 44
+export const PLAYER_STRIDE = 48
 
 export const FRAME_FLAG = Object.freeze({
   MENU: 1 << 0,
@@ -297,6 +298,10 @@ export function packFrameSnapshot({
       buf[off + 41] = 0
       buf[off + 42] = 10
       buf[off + 43] = 12
+      buf[off + 44] = 0
+      buf[off + 45] = 0
+      buf[off + 46] = 0
+      buf[off + 47] = 0
     } else {
       buf[off] = p.id ?? i
       buf[off + 1] = p.team ?? 0
@@ -345,6 +350,10 @@ export function packFrameSnapshot({
       buf[off + 41] = p.dragoonSwarmCd ?? 0
       buf[off + 42] = p.dragoonSwarmCdMax ?? 10
       buf[off + 43] = p.maxAmmo ?? 12
+      buf[off + 44] = p.unit ?? 0
+      buf[off + 45] = p.ultActive ? 1 : 0
+      buf[off + 46] = p.ultWindup ?? 0
+      buf[off + 47] = p.knockdownUntil ?? 0
     }
     off += PLAYER_STRIDE
   }
@@ -365,6 +374,7 @@ function makeEmptyPlayer(idx) {
     weaponCd: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     weaponReloadFrac: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     dragoonSwarmLeft: 0, dragoonSwarmCd: 0, dragoonSwarmCdMax: 10,
+    unit: 0, ultActive: false, ultWindup: 0, knockdownUntil: 0,
     emote: null, emoteElapsed: 0, emoteUntil: 0, emoteExtra: null,
   }
 }
@@ -507,6 +517,10 @@ export function unpackFrameSnapshot(buffer, target = null, emotes = null) {
     p.dragoonSwarmCd = buf[off + 41]
     p.dragoonSwarmCdMax = buf[off + 42]
     p.maxAmmo = buf[off + 43]
+    p.unit = buf[off + 44] | 0
+    p.ultActive = buf[off + 45] > 0.5
+    p.ultWindup = buf[off + 46]
+    p.knockdownUntil = buf[off + 47]
     if (hasEmote && emotes) {
       const em = emotes[i]
       if (em) {

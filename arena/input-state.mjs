@@ -1,3 +1,5 @@
+import {isValidPlayableUnit, resolveActiveWeaponSpec} from './unit-kit-resolver.mjs'
+
 const clamp = x => Math.min(1, Math.max(-1, x))
 const directions = {
   KeyW: [0, 1], KeyS: [0, -1], KeyA: [-1, 0], KeyD: [1, 0],
@@ -59,9 +61,12 @@ function trigger() {
   }
 }
 
-export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onLens, onCover, onShield, onAutoLock, onDragoon, onTwinMode, onGuard, onBank, onConsole, onPing, onMenu, onChat, onComm, onIntent, pollPad} = {}) {
+export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onLens, onCover, onShield, onAutoLock, onDragoon, onTwinMode, onAltMode, onGuard, onBank, onConsole, onPing, onMenu, onChat, onComm, onIntent, pollPad, unit = 0} = {}) {
   const pressed = new Set(), taps = new Map(), scoring = new Set(), locks = new Set(), comms = new Set()
   const selected = [5, 2]
+  const slotSel = [1, 1]
+  const altMasks = [0, 0]
+  let activeUnit = isValidPlayableUnit(unit) ? unit : 0
   let bank = 0, lastBank = 0, last = 5, cover = 3, stow = false, shieldOn = true, dragoonMode = 0, twinSalvoMode = 0, guardOn = false, aimAssist = false, autoLock = true, chatOpen = false, scoreInteractive = false
   let padX = false, chord = false
   let yaw = 0, pitch = 0, sensitivity = 1, aimScale = 1
@@ -96,8 +101,33 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
     shieldOn = true
     dragoonMode = 0
     twinSalvoMode = 0
+    altMasks[0] = 0
+    altMasks[1] = 0
+  }
+  function setUnit(nextUnit) {
+    const uid = isValidPlayableUnit(nextUnit) ? nextUnit : 0
+    activeUnit = uid
+    altMasks[0] = 0
+    altMasks[1] = 0
+    slotSel[0] = 1
+    slotSel[1] = 1
+    dragoonMode = 0
+    twinSalvoMode = 0
+    if (uid === 0) {
+      selected[0] = 5
+      selected[1] = 2
+      last = 5
+      lastBank = 0
+    } else {
+      selected[0] = banks[0][0]
+      selected[1] = banks[1][0]
+      last = banks[0][0]
+      lastBank = 0
+    }
+    bank = 0
   }
   reset()
+  if (activeUnit > 0) setUnit(activeUnit)
 
   function align(y, p) {
     yaw = Number.isFinite(y) ? y % (2 * Math.PI) : 0
@@ -148,25 +178,50 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
       const oldWeapon = selected[bank], oldStow = stow, oldBank = bank
       if (Number.isInteger(name)) {
         if (name >= 1 && name <= 3) {
-          const nextWeapon = banks[bank][name - 1]
-          if (nextWeapon === oldWeapon && !oldStow) {
-            if (nextWeapon === 6) {
-              dragoonMode = dragoonMode ? 0 : 1
-              onDragoon?.(dragoonMode)
-              if (immediate) emit(eventAt)
-              return
+          const slotIdx = name
+          if (activeUnit > 0) {
+            if (slotSel[bank] === slotIdx && !oldStow) {
+              const spec = resolveActiveWeaponSpec(activeUnit, bank, slotIdx, 0)
+              if (spec?.altMode) {
+                const bit = 1 << (slotIdx - 1)
+                altMasks[bank] ^= bit
+                onAltMode?.(altMasks[bank], slotIdx, bank)
+                if (immediate) emit(eventAt)
+                return
+              }
             }
-            if (nextWeapon === 2) {
-              twinSalvoMode = twinSalvoMode ? 0 : 1
-              onTwinMode?.(twinSalvoMode)
-              if (immediate) emit(eventAt)
-              return
+            slotSel[bank] = slotIdx
+            selected[bank] = banks[bank][slotIdx - 1]
+          } else {
+            const nextWeapon = banks[bank][name - 1]
+            if (nextWeapon === oldWeapon && !oldStow) {
+              if (nextWeapon === 6) {
+                dragoonMode = dragoonMode ? 0 : 1
+                altMasks[bank] = dragoonMode ? (altMasks[bank] | 1) : (altMasks[bank] & ~1)
+                onDragoon?.(dragoonMode)
+                if (immediate) emit(eventAt)
+                return
+              }
+              if (nextWeapon === 2) {
+                twinSalvoMode = twinSalvoMode ? 0 : 1
+                altMasks[bank] = twinSalvoMode ? (altMasks[bank] | 1) : (altMasks[bank] & ~1)
+                onTwinMode?.(twinSalvoMode)
+                if (immediate) emit(eventAt)
+                return
+              }
             }
+            select(nextWeapon)
           }
-          select(nextWeapon)
         } else if (name >= 4 && name <= 6) {
           const other = (bank + 1) % banks.length
-          select(banks[other][name - 4], other)
+          if (activeUnit > 0) {
+            const slotIdx = name - 3
+            bank = other
+            slotSel[bank] = slotIdx
+            selected[bank] = banks[bank][slotIdx - 1]
+          } else {
+            select(banks[other][name - 4], other)
+          }
         }
       }
       if (name === 'swap') select(last, lastBank)
@@ -228,6 +283,8 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
     }
     bank = target
     selected[bank] = next
+    const idx = banks[bank].indexOf(next)
+    if (idx >= 0) slotSel[bank] = idx + 1
   }
   function cycleWeapon(_delta, immediate = true, eventAt) {
     const next = (bank + 1) % banks.length
@@ -351,6 +408,7 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
       boost, lock: !!locks.size, fire, guard, stow: stow && !guard && !fire,
       passiveShield: shieldOn, dragoonMode, twinSalvoMode: !!twinSalvoMode,
       castUlt, castSkill, mobilityMode: bank, aimAssist, autoLock,
+      ...(activeUnit > 0 ? { unit: activeUnit, slotIdx: slotSel[bank], altMask: altMasks[bank] } : { altMask: altMasks[bank] }),
       jump: live ? triggers.jump.held : triggers.jump.read(dt),
       dive: live ? triggers.dive.held : triggers.dive.read(dt)
     }
@@ -375,7 +433,11 @@ export function pilotState({onScore, onScoreInteract, onScoreClose, onCycle, onL
     return command
   }
   return {
-    reset, cancelGuard, action, key, releaseKeys, setChatOpen, setScoreInteractive, sample, turn, nudge, align, cycleWeapon, move,
+    reset, setUnit, cancelGuard, action, key, releaseKeys, setChatOpen, setScoreInteractive, sample, turn, nudge, align, cycleWeapon, move,
+    get unit() { return activeUnit },
+    get slotIdx() { return slotSel[bank] },
+    get altMask() { return altMasks[bank] },
+    set altMask(v) { altMasks[bank] = (v | 0) & 7 },
     get weapon() { return selected[bank] },
     set weapon(v) { select(Number.isInteger(v) && v >= 1 && v <= 10 ? v : 5) },
     get bank() { return bank },

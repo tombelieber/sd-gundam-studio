@@ -183,6 +183,23 @@ function trigger(t, p, brain, linedUp, d) {
   return rifleAmmo >= 1 && Math.sin(t * 3.3 + brain.phase) < 0.48 ? 2 : 0
 }
 
+export function pickBotUnit(id) {
+  return ((id | 0) % 4 + 4) % 4
+}
+
+/**
+ * Distribute AI seats across playable units [0, 1, 2, 3] in non-open-world modes.
+ * Leaves Open World PvP / Flight (state.shared) completely untouched.
+ */
+export function assignBotUnits(state) {
+  if (!state || state.shared || state.flight || !Array.isArray(state.players)) return state
+  for (let i = 0; i < state.players.length; i++) {
+    const p = state.players[i]
+    if (p && p.bot && !p.vacant) p.unit = pickBotUnit(p.id)
+  }
+  return state
+}
+
 export function botInput(state, p, dt) {
   if (state.shared) return botInputOpenWorld(state, p, dt)
   if (!p[pilot] || p[pilot].deaths !== p.deaths) {
@@ -205,11 +222,25 @@ export function botInput(state, p, dt) {
   const shot = trigger(t, p, brain, linedUp, d)
   const { yaw, pitch } = brain
   const sin = Math.sin(yaw), cos = Math.cos(yaw)
-  return {
+  const out = {
     yaw, pitch,
     mx: move.x * cos + move.z * sin,
     mz: move.x * sin - move.z * cos,
     ...(air?.buttons ?? maneuver(t, p, brain, move, d, state.damageChunks)),
     ...engage(t, p, brain, shot, linedUp, d),
   }
+  // Multi-unit bot slot & mode selection in non-open-world modes (Open World PvP untouched above).
+  if ((p.unit ?? 0) > 0) {
+    if (p.unit === 1 || p.unit === 2) {
+      out.mobilityMode = d < 16 ? 1 : 0
+      if (shot === 2) out.slot = 1
+      else if (shot === 1) { out.mobilityMode = 1; out.slot = 1 }
+    } else if (p.unit === 3) {
+      out.mobilityMode = d > 18 ? 1 : 0
+      if (shot === 2) out.slot = 1
+      else if (shot === 1) { out.mobilityMode = 0; out.slot = 3 }
+    }
+    if (shot === 4) out.castUlt = true
+  }
+  return out
 }

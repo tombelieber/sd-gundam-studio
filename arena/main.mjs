@@ -8,6 +8,7 @@ import {canUseRenderWorker,createRenderWorkerGame} from './render-worker-client.
 import {canFallbackReload,createFreezeWatchdog,detectClientEnvironment,measureDisplayHz,readSavedFallback,sanitizeErrToken,selectClientProfile,shouldApplyTier1Downgrade,writeSavedFallback} from './client-autofit.mjs'
 import {freeAirspace} from './free-airspace.mjs'
 import {createMatch,join,step} from './sim.mjs'
+import {assignBotUnits} from './bots.mjs'
 import {computeSoftAutoAimStep,pickAutoLockTarget} from './sim-aim.mjs'
 import {solveAimForInput} from './chase.mjs'
 import {prewarmStaticProps} from './static-props.mjs'
@@ -59,6 +60,7 @@ import {createReplayCamera} from './replay-camera.mjs'
 import {createReplayHud,replayShareUrl} from './replay-hud.mjs'
 import {saveRecentReplay} from './replay-ui.mjs'
 import {androidChromeIntentUrl,copyTextWithFallback,playShareUrl} from './auth-ui-form.mjs'
+import {isValidPlayableUnit,resolveUnitChassis} from './unit-kit-resolver.mjs'
 
 for(const type of ['gesturestart','gesturechange']){
   document.addEventListener(type,e=>e.preventDefault(),{passive:false})
@@ -66,6 +68,17 @@ for(const type of ['gesturestart','gesturechange']){
 const paths=JSON.parse(el('paths').textContent)
 const settings=preferences()
 const opts=settings.value
+try{
+  const savedUnit=Number(localStorage.getItem('pilotUnit'))
+  if(isValidPlayableUnit(savedUnit))opts.unit=savedUnit
+}catch{}
+if(!isValidPlayableUnit(opts.unit))opts.unit=0
+const persistUnit=uid=>{
+  const next=isValidPlayableUnit(uid)?uid:0
+  opts.unit=next
+  try{localStorage.setItem('pilotUnit',String(next))}catch{}
+  return next
+}
 const sound=audio()
 let view=el('space')
 const hudCanvas=el('hud')
@@ -142,6 +155,8 @@ const serializeHudMeta=(d)=>({
   maxSpike:d.maxSpike||0,
   loss:d.loss??null,
   bank:d.bank||0,
+  unit:d.unit||0,
+  altMask:d.altMask||0,
   weapon:d.weapon??2,
   cover:d.cover||0,
   passiveShield:d.passiveShield||0,
@@ -649,6 +664,7 @@ function solveLocalCrosshairAim(cur,me,inp){
   },aimScratch)
 }
 const controls=input(view,{
+  unit:opts.unit??0,
   onIntent:(inp,eventAt)=>{
     if(!session||session.paused||session.finished)return
     let outgoing=inp
@@ -771,9 +787,114 @@ const controls=input(view,{
   },
   ios120:opts.ios120
 })
+const SWAP_UNITS=[
+  {id:0,tag:'SF',en:'Strike Freedom',zh:'突擊自由'},
+  {id:1,tag:'DES',en:'Destiny',zh:'命運'},
+  {id:2,tag:'IJ',en:'Infinite Justice',zh:'無限正義'},
+  {id:3,tag:'LEG',en:'Legend',zh:'傳說'}
+]
+const swapUnitBarEl=el('swapUnitBar')
+let lastSwapBarSig=''
+function requestUnitSwap(nextUnit){
+  const uid=persistUnit(nextUnit)
+  if(preview.players[0])preview.players[0].unit=uid
+  game?.ensureUnit?.(uid)
+  if(!session||!active())return
+  const me=pilot()
+  if(!me)return
+  const isPvpRoom=Boolean(session.state?.pvp||(!session.state?.flight&&session.mode==='online'))
+  const instantAllowed=!isPvpRoom||me.hp<=0
+  if(session.link){
+    session.link.sendSwapUnit?.(uid)
+    if(isPvpRoom){
+      me.pendingUnit=uid
+      const ch=resolveUnitChassis(uid)
+      toast(t(`Swap queued: ${ch?.shortTag||'SF'} (≤15% Ult retained)`,`已排隊換機：${ch?.shortTag||'SF'}（保留 ≤15% 必殺）`))
+    }else{
+      me.unit=uid
+      me.pendingUnit=null
+      toast(t('Switched mobile suit','已切換機體'))
+    }
+  }else{
+    me.unit=uid
+    me.pendingUnit=null
+    if(isPvpRoom)me.sp=Math.min(me.sp||0,15)
+    toast(isPvpRoom
+      ?t('Switched mobile suit (≤15% Ult retained)','已切換機體（保留 ≤15% 必殺）')
+      :t('Switched mobile suit','已切換機體'))
+  }
+  lastSwapBarSig=''
+  syncSwapUnitBar()
+}
+function renderSwapButtons(container,isPvpMode){
+  if(!container)return
+  const me=session?.state?pilot():null
+  const currentUnit=isValidPlayableUnit(me?.unit)?me.unit:(opts.unit??0)
+  const pendingUnit=Number.isInteger(me?.pendingUnit)?me.pendingUnit:null
+  const head=document.createElement('div')
+  head.className='swap-unit-head'
+  const title=document.createElement('span')
+  title.textContent=t('Switch mobile suit','切換機體')
+  const note=document.createElement('span')
+  note.className='swap-unit-note'
+  note.textContent=isPvpMode?t('≤15% Ult retained','保留 ≤15% 必殺'):t('Instant swap','即時換機')
+  head.append(title,note)
+  const row=document.createElement('div')
+  row.className='swap-unit-row'
+  for(const u of SWAP_UNITS){
+    const btn=document.createElement('button')
+    btn.type='button'
+    btn.className='swap-unit-btn'
+    btn.dataset.unit=String(u.id)
+    btn.setAttribute('aria-pressed',String(u.id===currentUnit))
+    if(pendingUnit===u.id)btn.dataset.pending='true'
+    const tag=document.createElement('span')
+    tag.textContent=u.tag
+    const sub=document.createElement('small')
+    sub.textContent=t(u.en,u.zh)
+    btn.append(tag,sub)
+    btn.onclick=()=>requestUnitSwap(u.id)
+    row.append(btn)
+  }
+  container.replaceChildren(head,row)
+}
+function syncSwapUnitBar(){
+  if(!swapUnitBarEl)return
+  const show=Boolean(active()&&!session.paused&&pilot()&&pilot().hp<=0)
+  if(!show){
+    if(!swapUnitBarEl.hidden)swapUnitBarEl.hidden=true
+    lastSwapBarSig=''
+    return
+  }
+  const me=pilot()
+  const isPvpMode=Boolean(session.state?.pvp||(!session.state?.flight&&session.mode==='online'))
+  const sig=`${lang()}:${me.unit??0}:${me.pendingUnit??''}:${isPvpMode?1:0}`
+  if(sig!==lastSwapBarSig){
+    lastSwapBarSig=sig
+    renderSwapButtons(swapUnitBarEl,isPvpMode)
+  }
+  if(swapUnitBarEl.hidden)swapUnitBarEl.hidden=false
+}
+function mountPauseSwapSelector(){
+  if(!active()||ui.page!=='pause')return
+  const body=el('body')
+  if(!body)return
+  let wrap=body.querySelector('.pause-swap-wrap')
+  if(!wrap){
+    wrap=document.createElement('div')
+    wrap.className='pause-swap-wrap'
+    const resumeBtn=el('resume')
+    if(resumeBtn&&resumeBtn.nextSibling)body.insertBefore(wrap,resumeBtn.nextSibling)
+    else body.append(wrap)
+  }
+  const isPvpMode=Boolean(session.state?.pvp||(!session.state?.flight&&session.mode==='online'))
+  renderSwapButtons(wrap,isPvpMode)
+}
+
 const menu=hangar(opts,paths,{
   launch,leave,resume,toggle:toggleHud,
   openReplay,openReplayBytes,saveClip,
+  ensureUnit:uid=>game?.ensureUnit?.(uid),
   joinRoom:(room,target)=>menu.join(room,target),
   networkReport:()=>session?.link?.report(),
   networkRoute:()=>session?.link?.routeInfo(),
@@ -795,6 +916,7 @@ const menu=hangar(opts,paths,{
     }
   },
   edit(key){
+    if(key==='unit')persistUnit(opts.unit)
     settings.save()
     configure(key)
     if(key==='volume')sound.unlock()
@@ -925,6 +1047,7 @@ function configure(key){
   controls.sensitivity=opts.sensitivity
   controls.autoLock=opts.autoLock!==false
   preview.players[0].role=opts.role
+  preview.players[0].unit=opts.unit??0
 }
 function transmit(cur,input,eventAt){
   const seq=cur.link.send(input,eventAt)
@@ -962,6 +1085,7 @@ function disconnect(){
   el('hud').hidden=true
   lastScopedInvite=false
   inviteHud.hide()
+  syncSwapUnitBar()
   if(game)sound.update(null,[],null,.04,game.clock+1,game.camera,null)
 }
 const replayHud=createReplayHud(el('replayHud'),{
@@ -1221,7 +1345,11 @@ function pause(chart=false){
   lastScopedInvite=false
   inviteHud.hide()
   if(chart===true&&session.state.flight&&session.state.airspace)ui.chart()
-  else ui.pause()
+  else{
+    ui.pause()
+    mountPauseSwapSelector()
+  }
+  syncSwapUnitBar()
   sound.setVolume(opts.muted?0:opts.volume*.24)
 }
 function resume(){
@@ -1341,7 +1469,9 @@ async function launch(mode,room,account,target){
     reconnectCount:0,reconnecting:false,pendingLink:null,reconnector:null}
   if(mode!=='online'){
     current.state=createMatch(mode==='relay'||mode==='clash'?mode:mode==='practice'?undefined:'flight')
-    join(current.state,0,opts.role,opts.name)
+    join(current.state,0,opts.role,opts.name,opts.unit??0)
+    if(!current.state.flight)assignBotUnits(current.state)
+    controls.setUnit?.(opts.unit??0)
     enter()
     return
   }
@@ -1406,7 +1536,7 @@ async function launch(mode,room,account,target){
     }
     if(signal!==current.abort.signal)signal.addEventListener('abort',onAttemptAbort,{once:true})
     connect({
-      room,role:opts.role,binding:account.binding,region:activeRegion||undefined,slot:useSlot,reconnect:isReconnect,signal:current.abort.signal,
+      room,role:opts.role,unit:opts.unit??0,binding:account.binding,region:activeRegion||undefined,slot:useSlot,reconnect:isReconnect,signal:current.abort.signal,
       onClose:onSocketClose,
       onNotice(msg){
         if(current!==session||!msg)return
@@ -2022,6 +2152,8 @@ function battle(dt,rawFrameMs=dt*1000){
   profiler.markPhase(0)
   diagnostics.loss=loss
   diagnostics.bank=controls.bank
+  diagnostics.unit=me.unit??opts.unit??0
+  diagnostics.altMask=me.altMask??0
   diagnostics.weapon=controls.weapon
   diagnostics.cover=controls.cover
   diagnostics.passiveShield=controls.passiveShield
@@ -2132,6 +2264,7 @@ function battle(dt,rawFrameMs=dt*1000){
   if(opts.diagnostics&&view?.events.length)cur.link?.feedback(view.events)
   sound.update(view?.state??state,view?.events??events,view?.me??me,dt,game.clock,game.camera,weather,(game.cockpit&&!game.showcasing)||game.scope?.open>.35,game.scope?.cues,game.collapseImpulses)
   if(displayScores)standings.show(state,me,false,roomMeta())
+  syncSwapUnitBar()
   if(state.winner!==null)return result(state,me)
   if(cur.entered&&!cur.paused){
     cur.perfTracker?.tick(cur.activeSec)
@@ -2542,6 +2675,7 @@ async function init(){
     activeGpuHud.syncTextures?.()
   }
   const engineOpts={
+    unit:opts.unit??0,
     lowGpu:effLowGpu,
     inApp,
     maxTargetHz:fpsCapHz(),
@@ -2783,13 +2917,17 @@ async function init(){
     },350)
   })
   if(window.firstPlay&&navigator.serviceWorker?.ready){
-    // Backfill only the startup files. Neighbourhoods are cached as they stream in.
+    // Backfill only startup files + active unit rig .bin (never force-download all 4 units eagerly).
+    const activeUnit=isValidPlayableUnit(opts.unit)?opts.unit:0
+    const startupRigs=[paths.rigs?.[0],paths.rigs?.[activeUnit]].filter(Boolean)
+    const activeUnitUrl=paths.unitRigs?.[activeUnit]
     const moduleSrc=document.querySelector('script[type=module][src]')?.getAttribute('src')
     const preloads=Array.from(document.querySelectorAll('link[rel=modulepreload][href]'),link=>link.getAttribute('href')).filter(Boolean)
     const assets=[...new Set([
       ...Object.values(paths).filter(path=>typeof path==='string'),
       ...Object.values(paths.ortho||{}).map(entry=>entry?.url).filter(Boolean),
-      ...(paths.rigs||[]).filter(Boolean),
+      ...startupRigs,
+      ...(typeof activeUnitUrl==='string'?[activeUnitUrl]:[]),
       ...Array.from(document.querySelectorAll('link[as=font]'),link=>link.getAttribute('href')).filter(Boolean),
       ...(moduleSrc?[moduleSrc]:[]),
       ...preloads
