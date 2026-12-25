@@ -44,6 +44,7 @@ import { firstPerson } from './first-person.mjs'
 import { cockpit } from './cockpit.mjs'
 import { neon } from './neon.mjs'
 import { readRig } from './model.mjs'
+import { setSortBounds } from './sort-bounds.mjs'
 
 const safeSize=()=>[Math.max(1,innerWidth||0),Math.max(1,innerHeight||0)]
 
@@ -329,8 +330,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const rendererOpts=resolveRendererOptions({coarseMobile,lowGpu})
   const loader=new T.TextureLoader()
   const textureLoadOpts={attempts:coarseMobile?2:3,delayMs:250,maxDelayMs:1500,jitterRatio:.2,timeoutMs:coarseMobile?8000:12000,timeoutScale:1.4,maxTimeoutMs:coarseMobile?12000:24000}
-  const rigLoadOpts={attempts:coarseMobile?3:4,delayMs:300,maxDelayMs:2000,jitterRatio:.2,timeoutMs:coarseMobile?18000:25000,timeoutScale:1.4,maxTimeoutMs:coarseMobile?30000:45000,tag:'rig0'}
-  const optionalRigOpts={attempts:2,delayMs:250,maxDelayMs:1500,jitterRatio:.2,timeoutMs:10000,timeoutScale:1.4,maxTimeoutMs:20000}
+  const rigLoadOpts={attempts:coarseMobile?3:4,delayMs:300,maxDelayMs:2000,jitterRatio:.2,timeoutMs:coarseMobile?18000:25000,timeoutScale:1.4,maxTimeoutMs:coarseMobile?30000:45000,hardTimeoutMs:coarseMobile?90000:120000,tag:'rig0'}
+  const optionalRigOpts={attempts:2,delayMs:250,maxDelayMs:1500,jitterRatio:.2,timeoutMs:10000,timeoutScale:1.4,maxTimeoutMs:20000,hardTimeoutMs:60000}
   const rigUrls=Array.isArray(paths.rigs)?paths.rigs:[]
   const rig0Url=rigUrls[0]??null
   // Wave-1 parallel boot: start Freedom.bin (rig0), sky.ktx2, pavement.ktx2, clouds,
@@ -354,7 +355,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     startKtx2Prefetch(paths.ktx2.sky)
     startKtx2Prefetch(paths.ktx2.pavement)
   }
-  const rig0Wave1=rig0Url?retryLoad(signal=>readRig(rig0Url,signal),rigLoadOpts):Promise.resolve(null)
+  const rig0Wave1=rig0Url?retryLoad((signal,touchProgress)=>readRig(rig0Url,signal,touchProgress),rigLoadOpts):Promise.resolve(null)
   rig0Wave1.catch(()=>{})
   const skyWebpWave1=!hasKtx2Boot&&paths.sky
     ? retryLoad(signal=>loadTextureWithAbort(paths.sky,signal,loader),{...textureLoadOpts,tag:'sky'}).catch(error=>{console.warn('Sky texture fallback used',error);return fallbackSkyTexture()})
@@ -471,7 +472,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     ...rigUrls.slice(1).map((url,idx)=>{
       if(!url)return null
       const index=idx+1
-      return retryLoad(signal=>readRig(url,signal),{...optionalRigOpts,tag:`rig${index}`})
+      return retryLoad((signal,touchProgress)=>readRig(url,signal,touchProgress),{...optionalRigOpts,tag:`rig${index}`})
         .catch(error=>{console.warn('Optional rig load failed',index,error);return null})
     })
   ])
@@ -1006,7 +1007,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           if(!g||g===seated.mesh.geometry)continue
           const m=new T.SkinnedMesh(g,seated.mesh.material)
           m.bind(seated.mesh.skeleton,seated.mesh.bindMatrix)
-          if(g.boundingSphere)m.boundingSphere=g.boundingSphere.clone()
+          setSortBounds(m,seated.mesh.boundingSphere)
           m.frustumCulled=false
           scene.add(m)
           extraWarmMeshes.push(m)
@@ -1023,7 +1024,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
             if(!g||g===sampleRig.mesh.geometry)continue
             const m=new T.SkinnedMesh(g,sampleRig.mesh.material)
             m.bind(sampleRig.mesh.skeleton,sampleRig.mesh.bindMatrix)
-            if(g.boundingSphere)m.boundingSphere=g.boundingSphere.clone()
+            setSortBounds(m,sampleRig.mesh.boundingSphere)
             m.frustumCulled=false
             scene.add(m)
             extraWarmMeshes.push(m)
@@ -1115,7 +1116,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
           if(!g||g===seated.mesh.geometry)continue
           const m=new T.SkinnedMesh(g,seated.mesh.material)
           m.bind(seated.mesh.skeleton,seated.mesh.bindMatrix)
-          if(g.boundingSphere)m.boundingSphere=g.boundingSphere.clone()
+          setSortBounds(m,seated.mesh.boundingSphere)
           m.frustumCulled=false
           scene.add(m)
           extraWarmMeshes.push(m)
@@ -1132,7 +1133,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
             if(!g||g===sampleRig.mesh.geometry)continue
             const m=new T.SkinnedMesh(g,sampleRig.mesh.material)
             m.bind(sampleRig.mesh.skeleton,sampleRig.mesh.bindMatrix)
-            if(g.boundingSphere)m.boundingSphere=g.boundingSphere.clone()
+            setSortBounds(m,sampleRig.mesh.boundingSphere)
             m.frustumCulled=false
             scene.add(m)
             extraWarmMeshes.push(m)
@@ -1302,8 +1303,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
             if(!g)continue
             if(!g.boundingSphere)try{g.computeBoundingSphere()}catch{}
             const m=new T.SkinnedMesh(g,seated.mesh.material)
-            m.bind(seated.mesh.skeleton)
-            if(g.boundingSphere)m.boundingSphere=g.boundingSphere.clone()
+            m.bind(seated.mesh.skeleton,seated.mesh.bindMatrix)
+            setSortBounds(m,seated.mesh.boundingSphere)
             m.frustumCulled=false
             scene.add(m)
             extraWarmMeshes.push(m)

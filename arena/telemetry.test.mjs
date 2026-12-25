@@ -782,3 +782,91 @@ test('telemetryRequest drops QA cookie, HeadlessChrome UA, and hashed QA IP with
     assert.deepEqual(await res.json(), { ok: true, ignored: 'qa' })
   }
 })
+
+test('validateTelemetryReport accepts every classifyCause verdict/cause including browser-loaf and resource-evict', async () => {
+  const { classifyCause } = await import('./frame-profiler.mjs')
+  const probes = [
+    { programsDelta: 1, texturesDelta: 0, eventCode: 0, mirrorMs: 0, worldMs: 0, simMs: 0, renderMs: 0, hudMs: 0, gapMs: 0, jsMs: 25 },
+    { programsDelta: 0, texturesDelta: 1, eventCode: 3, mirrorMs: 0, worldMs: 0, simMs: 0, renderMs: 0, hudMs: 0, gapMs: 0, jsMs: 10 },
+    { programsDelta: 0, texturesDelta: 0, eventCode: 12, mirrorMs: 0, worldMs: 0, simMs: 0, renderMs: 0, hudMs: 0, gapMs: 0, jsMs: 10 },
+    { programsDelta: 0, texturesDelta: 0, eventCode: 0, mirrorMs: 18, worldMs: 2, simMs: 1, renderMs: 4, hudMs: 0, gapMs: 0, jsMs: 15 },
+    { programsDelta: 0, texturesDelta: 0, eventCode: 0, mirrorMs: 0, worldMs: 22, simMs: 2, renderMs: 4, hudMs: 0, gapMs: 0, jsMs: 25 },
+    { programsDelta: 0, texturesDelta: 0, eventCode: 0, mirrorMs: 0, worldMs: 2, simMs: 1, renderMs: 22, hudMs: 0, gapMs: 0, jsMs: 25 },
+    { programsDelta: 0, texturesDelta: 0, eventCode: 0, mirrorMs: 0, worldMs: 2, simMs: 1, renderMs: 4, hudMs: 15, gapMs: 0, jsMs: 20 },
+    { programsDelta: 0, texturesDelta: 0, eventCode: 11, mirrorMs: 0, worldMs: 2, simMs: 1, renderMs: 4, hudMs: 2, gapMs: 40, jsMs: 10 },
+    { programsDelta: 0, texturesDelta: 0, eventCode: 0, mirrorMs: 0, worldMs: 2, simMs: 1, renderMs: 4, hudMs: 2, gapMs: 40, jsMs: 10 },
+    { programsDelta: 0, texturesDelta: 0, eventCode: 7, mirrorMs: 0, worldMs: 2, simMs: 1, renderMs: 4, hudMs: 2, gapMs: 5, jsMs: 10 },
+    { programsDelta: 0, texturesDelta: 0, eventCode: 0, mirrorMs: 0, worldMs: 2, simMs: 1, renderMs: 4, hudMs: 2, gapMs: 5, jsMs: 10 }
+  ]
+  const seen = new Set()
+  for (const probe of probes) {
+    const cause = classifyCause(probe)
+    seen.add(cause)
+    const validated = validateTelemetryReport(samplePayload({ verdict: cause, cause, hitches50: 1, maxMs: 65 }), 'TPE')
+    assert.ok(validated, `validateTelemetryReport must accept classifyCause() value "${cause}"`)
+    assert.equal(validated.cause, cause)
+    assert.equal(validated.verdict, cause)
+  }
+  assert.ok(seen.has('browser-loaf'))
+  assert.ok(seen.has('resource-evict'))
+})
+
+test('createTelemetryClient clamps wake-from-sleep timings, oversized crash frames, and unknown causes to server schema', async () => {
+  const sent = []
+  const profiler = {
+    previousCrash: {
+      mode: 'clash',
+      quality: 9,
+      frames: 350_000,
+      maxMs: 92_500.4,
+      hitches33: 5,
+      hitches50: 2,
+      freezes120: 1,
+      freezes250: 1,
+      reason: 'reload',
+      gpu: { programs: 10, textures: 20 },
+      heapMb: 90_000,
+      lastEvent: ['loaf', 120],
+      worst: [{ cause: 'legacy-unknown-cause' }]
+    },
+    freezes250: 0,
+    intervalStats: () => ({
+      mode: 'flight',
+      quality: 2,
+      frames: 180,
+      fpsAvg: 60,
+      total: { p50: 16.5, p95: 42.1, p99: 75_000 },
+      maxMs: 88_000,
+      hitches33: 1,
+      hitches50: 1,
+      freezes120: 1,
+      freezes250: 1,
+      verdict: 'browser-loaf',
+      worst: [{ cause: 'browser-loaf', event: 'loaf', eventArg: 120 }],
+      gpu: { programs: 40, textures: 50 },
+      heapMb: 256
+    }),
+    commitInterval() {}
+  }
+  const client = createTelemetryClient(profiler, {
+    fetchFn: async (_url, init) => {
+      sent.push(JSON.parse(init.body))
+      return new Response(null, { status: 202 })
+    },
+    isQa: () => false
+  })
+  await client.flush('heartbeat')
+  client.scheduleCrashUpload(0)
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(sent.length, 2)
+  for (const payload of sent) {
+    const validated = validateTelemetryReport(payload, 'HKG')
+    assert.ok(validated, `client payload must pass validateTelemetryReport: ${JSON.stringify(payload)}`)
+  }
+  assert.equal(sent[0].verdict, 'browser-loaf')
+  assert.equal(sent[0].maxMs, 60_000)
+  assert.equal(sent[0].p99, 60_000)
+  assert.equal(sent[1].frames, 200_000)
+  assert.equal(sent[1].cause, 'crash-reload')
+  assert.equal(sent[1].quality, 2)
+})

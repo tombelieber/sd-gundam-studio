@@ -353,3 +353,114 @@ test('shouldAutoReloadContext and shouldAutoReloadOnRestore prevent blocked-tab 
   assert.equal(shouldAutoReloadOnRestore({blocked:true,startedLowGpu:false,hidden:false,canAutoReload:true}),false)
   assert.equal(shouldAutoReloadOnRestore({blocked:false,startedLowGpu:false,hidden:true,canAutoReload:true}),false)
 })
+
+test('retryLoad keeps actively streaming downloads alive via touchProgress up to hardTimeoutMs',async()=>{
+  let calls=0
+  let ticks=0
+  const result=await retryLoad((signal,touchProgress)=>{
+    calls++
+    return new Promise((resolve,reject)=>{
+      signal?.addEventListener('abort',()=>reject(signal.reason),{once:true})
+      const iv=setInterval(()=>{
+        ticks++
+        touchProgress()
+        if(ticks>=4){
+          clearInterval(iv)
+          resolve('streamed-ok')
+        }
+      },12)
+    })
+  },{attempts:1,timeoutMs:25,hardTimeoutMs:200,tag:'rig0',sleep:()=>Promise.resolve()})
+  assert.equal(result,'streamed-ok')
+  assert.equal(calls,1)
+  assert.ok(ticks>=4)
+
+  // Still aborts promptly when progress stops (stalled stream)
+  let stallCalls=0
+  await assert.rejects(retryLoad((signal,touchProgress)=>{
+    stallCalls++
+    touchProgress()
+    return new Promise((_,reject)=>{
+      signal?.addEventListener('abort',()=>reject(signal.reason),{once:true})
+    })
+  },{attempts:2,delayMs:1,timeoutMs:18,hardTimeoutMs:200,tag:'rig0',sleep:()=>Promise.resolve()}),error=>{
+    assert.equal(error.code,'ASSET_LOAD_FAILED')
+    assert.equal(error.asset,'rig0')
+    assert.equal(error.cause?.code,'ASSET_FETCH_TIMEOUT')
+    return true
+  })
+  assert.equal(stallCalls,2)
+
+  // Still enforces hardTimeoutMs ceiling even if progress ticks forever
+  let trickleTimer=null
+  try{
+    await assert.rejects(retryLoad((signal,touchProgress)=>{
+      return new Promise((_,reject)=>{
+        signal?.addEventListener('abort',()=>{
+          if(trickleTimer)clearInterval(trickleTimer)
+          reject(signal.reason)
+        },{once:true})
+        trickleTimer=setInterval(()=>touchProgress(),10)
+      })
+    },{attempts:1,timeoutMs:25,hardTimeoutMs:55,tag:'rig0',sleep:()=>Promise.resolve()}),error=>{
+      assert.equal(error.code,'ASSET_LOAD_FAILED')
+      assert.equal(error.cause?.code,'ASSET_FETCH_TIMEOUT')
+      assert.match(error.cause?.message||'',/55ms/)
+      return true
+    })
+  }finally{
+    if(trickleTimer)clearInterval(trickleTimer)
+  }
+})
+
+test('readRig fires onProgress as gzip chunks stream in and clamps out-of-range bone indices',async()=>{
+  const { gzipSync } = await import('node:zlib')
+  const { readRig } = await import('./model.mjs')
+  const head={
+    version:3,
+    top:3.22,
+    bottom:0,
+    links:[['ZGMF-X20A',-1],['Torso',0]],
+    poses:{rest:[[0,0,0,0,0,0,1,1,1,1],[0,1,0,0,0,0,1,1,1,1]]},
+    motion:null,
+    counts:[9,9,18,3,3,3,3,3,3]
+  }
+  const headerRaw=Buffer.from(JSON.stringify(head))
+  const pad=(4-(headerRaw.length%4))%4
+  const headerBuf=Buffer.concat([headerRaw,Buffer.alloc(pad,0x20)])
+  const lenBuf=Buffer.alloc(4)
+  lenBuf.writeUInt32LE(headerBuf.length,0)
+  const pos=new Int16Array([0,0,0, 1024,0,0, 0,1024,0])
+  const norm=new Int8Array([0,127,0, 0,127,0, 0,127,0])
+  const paint=new Uint8Array(18).fill(200)
+  const rig=new Uint8Array([0,1,250]) // 250 exceeds links.length (2) -> must clamp to 0
+  const tri=new Uint32Array([0,1,2])
+  const cav=new Uint8Array([255,255,255])
+  const raw=Buffer.concat([
+    lenBuf,headerBuf,
+    Buffer.from(pos.buffer),Buffer.from(norm.buffer),Buffer.from(paint.buffer),Buffer.from(rig.buffer),
+    Buffer.from(tri.buffer),Buffer.from(tri.buffer),Buffer.from(tri.buffer),Buffer.from(tri.buffer),
+    Buffer.from(cav.buffer)
+  ])
+  const gz=gzipSync(raw)
+  const mid=Math.floor(gz.length/2)
+  const origFetch=globalThis.fetch
+  let progressTicks=0
+  globalThis.fetch=async()=>new Response(new ReadableStream({
+    start(controller){
+      controller.enqueue(gz.subarray(0,mid))
+      controller.enqueue(gz.subarray(mid))
+      controller.close()
+    }
+  }),{status:200})
+  try{
+    const asset=await readRig('/sortie/fake.bin',undefined,()=>{progressTicks++})
+    assert.ok(progressTicks>=2,'readRig must invoke onProgress for streaming body chunks')
+    const skinIdx=asset.lod[0].getAttribute('skinIndex').array
+    assert.equal(skinIdx[0],0)
+    assert.equal(skinIdx[4],1)
+    assert.equal(skinIdx[8],0,'out-of-range rig bone index must clamp safely to 0')
+  }finally{
+    globalThis.fetch=origFetch
+  }
+})

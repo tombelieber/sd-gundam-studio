@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {getRestBounds,setSortBounds} from './sort-bounds.mjs'
+import {getRestBounds,installSkinnedMeshBoundsGuard,setSortBounds} from './sort-bounds.mjs'
 import fan from '../fans.json' with {type:'json'}
 import silhouette from '../parts/silhouette.json' with {type:'json'}
 import { layer } from '../stage/effects.js'
@@ -11,10 +11,22 @@ import { createArenaSlab, dequantizeInt16, viewTypedArray } from './zero-copy.mj
 import { isActiveWebGPU, requireTslRuntime } from './renderer-backend.mjs'
 import { bindUniformProxy, createNodeMaterial, makeAdditiveNodeMat, tslLocalFn, tslLuma, tslSrgbToLin, upgradeGeometryForWebGPU } from './tsl-helpers.mjs'
 
-export async function readRig(url, signal) {
+installSkinnedMeshBoundsGuard(T.SkinnedMesh)
+
+export async function readRig(url, signal, onProgress = null) {
   const res = await fetch(url, signal ? { signal, priority: 'high' } : { priority: 'high' })
   if (!res.ok) throw Object.assign(Error(`Model unavailable (HTTP ${res.status})`), { status: res.status })
-  const data = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+  onProgress?.()
+  let stream = res.body
+  if (typeof onProgress === 'function' && stream && typeof TransformStream === 'function') {
+    stream = stream.pipeThrough(new TransformStream({
+      transform(chunk, controller) {
+        if (chunk?.byteLength > 0) onProgress()
+        controller.enqueue(chunk)
+      }
+    }))
+  }
+  const data = await new Response(stream.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
   const n = new DataView(data).getUint32(0, true)
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(data,4,n)))
   if(head.version!==2&&head.version!==3)throw Error('Model version mismatch')
@@ -44,8 +56,10 @@ export async function readRig(url, signal) {
   normI8.set(normal)
   cavity.set(cavityView)
   s0.set(t0); s1.set(t1); s2.set(t2); s3.set(t3)
+  const maxBone = Math.max(0, (Array.isArray(head.links) ? head.links.length : 1) - 1)
   for (let i = 0, c3 = 0, p6 = 0, k4 = 0; i < vCount; i++, c3 += 3, p6 += 6, k4 += 4) {
-    indices[k4] = rig[i]
+    const boneIdx = rig[i]
+    indices[k4] = boneIdx <= maxBone ? boneIdx : 0
     weights[k4] = 255
     colors[c3] = paint[p6]
     colors[c3 + 1] = paint[p6 + 1]

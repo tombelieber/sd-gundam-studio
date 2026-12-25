@@ -22,7 +22,7 @@ for(const [script,page] of [['pack.cjs','Freedom'],['kit/package.cjs','Kit'],['w
  if(clean.includes('model/gltf-binary')&&page==='Kit'&&clean.includes('X20A-'))throw Error('export enabled')
  fs.writeFileSync(site+'/'+page+'.html',clean)
 }
-for(const file of ['privacy.html','updates.html','en.json','manifest.webmanifest','favicon.ico','studio-ux.css','studio-ux.js','icon-192.png','icon-512.png','og-studio.png','og-play.png'])fs.copyFileSync('publish/'+file,site+'/'+file)
+for(const file of ['privacy.html','updates.html','en.json','manifest.webmanifest','favicon.ico','robots.txt','studio-ux.css','studio-ux.js','icon-192.png','icon-512.png','og-studio.png','og-play.png'])fs.copyFileSync('publish/'+file,site+'/'+file)
 // Bundle standalone shareable release notes page from the single source module.
 require('esbuild').buildSync({
  entryPoints:['publish/updates.mjs'],bundle:true,minify:true,format:'esm',target:'es2022',outfile:site+'/updates.js'

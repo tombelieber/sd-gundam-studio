@@ -7,6 +7,35 @@ const VARIANTS = new Set(['preview', 'prod', 'local'])
 const BACKENDS = new Set(['webgpu', 'webgl2', 'unknown'])
 const OS_LIST = new Set(['ios', 'ipados', 'android', 'macos', 'windows', 'linux', 'unknown'])
 const BROWSER_LIST = new Set(['safari', 'chrome', 'edge', 'firefox', 'inapp', 'unknown'])
+const MODES = new Set(['hangar', 'practice', 'flight', 'circuit', 'relay', 'clash', 'online'])
+const CAUSES = new Set([
+  'smooth', 'shader-compile', 'texture-upload', 'resource-evict', 'planar-mirror', 'gpu-driver-stall',
+  'world-cpu', 'render-draw', 'hud-audio', 'browser-loaf', 'browser-longtask', 'driver-frame-drop',
+  'crash-reload', 'contextlost', 'boot-start', 'boot-stall', 'boot-error', 'unknown', 'none'
+])
+const VERDICTS = new Set([...CAUSES, 'healthy', 'degraded', 'critical'])
+
+function clampInt(v, min, max, fallback = min) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return fallback
+  return Math.max(min, Math.min(max, Math.round(v)))
+}
+
+function clampMs(v, max = 60_000) {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return 0
+  return Math.round(Math.min(max, v) * 10) / 10
+}
+
+function cleanMode(v, fallback = 'hangar') {
+  return typeof v === 'string' && MODES.has(v) ? v : fallback
+}
+
+function cleanCause(v, fallback = 'unknown') {
+  return typeof v === 'string' && CAUSES.has(v) ? v : fallback
+}
+
+function cleanVerdict(v, fallback = 'smooth') {
+  return typeof v === 'string' && VERDICTS.has(v) ? v : fallback
+}
 
 function isPreviewHost(host) {
   try {
@@ -218,8 +247,8 @@ export function createTelemetryClient(profiler, {
     } else {
       return Promise.resolve(false)
     }
-    const resolvedCause = cause || kind
-    const resolvedVerdict = verdict || (kind === 'boot-start' ? 'smooth' : (kind === 'boot-stall' ? 'degraded' : 'critical'))
+    const resolvedCause = cleanCause(cause || kind, kind)
+    const resolvedVerdict = cleanVerdict(verdict || (kind === 'boot-start' ? 'smooth' : (kind === 'boot-stall' ? 'degraded' : 'critical')), 'critical')
     const payload = withExtra({
       kind,
       revision,
@@ -261,25 +290,25 @@ export function createTelemetryClient(profiler, {
     const payload = withExtra({
       kind: 'boot-ready',
       revision,
-      mode: rep?.mode || 'hangar',
-      quality: Number.isInteger(rep?.quality) ? rep.quality : 2,
+      mode: cleanMode(rep?.mode, 'hangar'),
+      quality: clampInt(rep?.quality, 0, 2, 2),
       device,
-      frames: Math.max(0, Math.round(rep?.frames || 0)),
-      fps: Math.max(0, Math.min(240, Math.round(rep?.fpsAvg || 0))),
-      p50: Number.isFinite(rep?.total?.p50) ? rep.total.p50 : 0,
-      p95: Number.isFinite(rep?.total?.p95) ? rep.total.p95 : 0,
-      p99: Number.isFinite(rep?.total?.p99) ? rep.total.p99 : 0,
-      maxMs: Number.isFinite(rep?.maxMs) ? rep.maxMs : 0,
-      hitches33: Math.max(0, Math.round(rep?.hitches33 || 0)),
-      hitches50: Math.max(0, Math.round(rep?.hitches50 || 0)),
-      freezes120: Math.max(0, Math.round(rep?.freezes120 || 0)),
-      freezes250: Math.max(0, Math.round(rep?.freezes250 || 0)),
+      frames: clampInt(rep?.frames, 0, 200_000, 0),
+      fps: clampInt(rep?.fpsAvg, 0, 240, 0),
+      p50: clampMs(rep?.total?.p50),
+      p95: clampMs(rep?.total?.p95),
+      p99: clampMs(rep?.total?.p99),
+      maxMs: clampMs(rep?.maxMs),
+      hitches33: clampInt(rep?.hitches33, 0, 200_000, 0),
+      hitches50: clampInt(rep?.hitches50, 0, 200_000, 0),
+      freezes120: clampInt(rep?.freezes120, 0, 200_000, 0),
+      freezes250: clampInt(rep?.freezes250, 0, 200_000, 0),
       verdict: 'smooth',
       cause: 'smooth',
       tag: '',
-      programs: Math.max(0, Math.round(rep?.gpu?.programs || 0)),
-      textures: Math.max(0, Math.round(rep?.gpu?.textures || 0)),
-      heapMb: Number.isFinite(rep?.heapMb) ? Math.round(rep.heapMb) : -1
+      programs: clampInt(rep?.gpu?.programs, 0, 20_000, 0),
+      textures: clampInt(rep?.gpu?.textures, 0, 20_000, 0),
+      heapMb: clampInt(rep?.heapMb, -1, 65_536, -1)
     })
     return post(payload)
   }
@@ -292,25 +321,25 @@ export function createTelemetryClient(profiler, {
     const payload = {
       kind: 'crash-recovery',
       revision,
-      mode: crash.mode || 'practice',
-      quality: Number.isInteger(crash.quality) ? crash.quality : 2,
+      mode: cleanMode(crash.mode, 'practice'),
+      quality: clampInt(crash.quality, 0, 2, 2),
       device,
-      frames: Math.max(0, Math.round(crash.frames || 0)),
+      frames: clampInt(crash.frames, 0, 200_000, 0),
       fps: 0,
       p50: 0,
       p95: 0,
       p99: 0,
-      maxMs: Math.round((crash.maxMs || 0) * 10) / 10,
-      hitches33: Math.max(0, Math.round(crash.hitches33 || 0)),
-      hitches50: Math.max(0, Math.round(crash.hitches50 || 0)),
-      freezes120: Math.max(0, Math.round(crash.freezes120 || 0)),
-      freezes250: Math.max(0, Math.round(crash.freezes250 || 0)),
+      maxMs: clampMs(crash.maxMs),
+      hitches33: clampInt(crash.hitches33, 0, 200_000, 0),
+      hitches50: clampInt(crash.hitches50, 0, 200_000, 0),
+      freezes120: clampInt(crash.freezes120, 0, 200_000, 0),
+      freezes250: clampInt(crash.freezes250, 0, 200_000, 0),
       verdict: 'critical',
-      cause: crash.reason === 'contextlost' ? 'contextlost' : (worst?.cause || 'crash-reload'),
+      cause: crash.reason === 'contextlost' ? 'contextlost' : cleanCause(worst?.cause, 'crash-reload'),
       tag: cleanTag(crash.lastEvent?.[0], crash.lastEvent?.[1]),
-      programs: Math.max(0, Math.round(crash.gpu?.programs || 0)),
-      textures: Math.max(0, Math.round(crash.gpu?.textures || 0)),
-      heapMb: Number.isFinite(crash.heapMb) ? Math.round(crash.heapMb) : -1
+      programs: clampInt(crash.gpu?.programs, 0, 20_000, 0),
+      textures: clampInt(crash.gpu?.textures, 0, 20_000, 0),
+      heapMb: clampInt(crash.heapMb, -1, 65_536, -1)
     }
     const setT = host?.setTimeout || setTimeout
     crashTimer = setT(() => {
@@ -326,25 +355,25 @@ export function createTelemetryClient(profiler, {
     return withExtra({
       kind,
       revision,
-      mode: rep.mode || 'hangar',
-      quality: Number.isInteger(rep.quality) ? rep.quality : 2,
+      mode: cleanMode(rep.mode, 'hangar'),
+      quality: clampInt(rep.quality, 0, 2, 2),
       device,
-      frames: rep.frames,
-      fps: rep.fpsAvg,
-      p50: rep.total.p50,
-      p95: rep.total.p95,
-      p99: rep.total.p99,
-      maxMs: rep.maxMs,
-      hitches33: rep.hitches33,
-      hitches50: rep.hitches50,
-      freezes120: rep.freezes120,
-      freezes250: rep.freezes250,
-      verdict: rep.verdict || 'smooth',
-      cause: kind === 'contextlost' ? 'contextlost' : (isSmooth ? 'smooth' : (worst?.cause || rep.verdict || 'smooth')),
+      frames: clampInt(rep.frames, 0, 200_000, 0),
+      fps: clampInt(rep.fpsAvg, 0, 240, 0),
+      p50: clampMs(rep.total?.p50),
+      p95: clampMs(rep.total?.p95),
+      p99: clampMs(rep.total?.p99),
+      maxMs: clampMs(rep.maxMs),
+      hitches33: clampInt(rep.hitches33, 0, 200_000, 0),
+      hitches50: clampInt(rep.hitches50, 0, 200_000, 0),
+      freezes120: clampInt(rep.freezes120, 0, 200_000, 0),
+      freezes250: clampInt(rep.freezes250, 0, 200_000, 0),
+      verdict: cleanVerdict(rep.verdict, 'driver-frame-drop'),
+      cause: kind === 'contextlost' ? 'contextlost' : (isSmooth ? 'smooth' : cleanCause(worst?.cause || rep.verdict, 'driver-frame-drop')),
       tag: isSmooth ? '' : cleanTag(worst?.event, worst?.eventArg),
-      programs: rep.gpu.programs || 0,
-      textures: rep.gpu.textures || 0,
-      heapMb: Number.isFinite(rep.heapMb) ? rep.heapMb : -1
+      programs: clampInt(rep.gpu?.programs, 0, 20_000, 0),
+      textures: clampInt(rep.gpu?.textures, 0, 20_000, 0),
+      heapMb: clampInt(rep.heapMb, -1, 65_536, -1)
     })
   }
 

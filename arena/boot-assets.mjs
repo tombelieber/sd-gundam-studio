@@ -9,29 +9,51 @@ function createTimeoutError(timeoutMs){
   })
 }
 
-function withAttemptTimeout(run,timeoutMs,outerSignal){
-  if(!(timeoutMs>0))return Promise.resolve().then(()=>run(outerSignal))
+function withAttemptTimeout(run,timeoutMs,outerSignal,hardTimeoutMs=0){
+  if(!(timeoutMs>0))return Promise.resolve().then(()=>run(outerSignal,()=>{}))
   const controller=typeof AbortController==='function'?new AbortController():null
   const onOuterAbort=()=>controller?.abort(outerSignal.reason)
   outerSignal?.addEventListener?.('abort',onOuterAbort,{once:true})
-  let timer=null
-  let timedOut=false
+  const ceilingMs=hardTimeoutMs>timeoutMs?hardTimeoutMs:0
+  let stallTimer=null
+  let hardTimer=null
+  let timedOutMs=0
+  let settled=false
+  let rejectTimeout=null
+  const triggerTimeout=ms=>{
+    if(settled)return
+    settled=true
+    timedOutMs=ms
+    const err=createTimeoutError(ms)
+    controller?.abort(err)
+    rejectTimeout?.(err)
+  }
+  const armStallTimer=()=>{
+    if(settled)return
+    if(stallTimer!==null)clearTimeout(stallTimer)
+    stallTimer=setTimeout(()=>triggerTimeout(timeoutMs),timeoutMs)
+  }
+  const touchProgress=()=>{
+    if(settled||!(ceilingMs>0))return
+    armStallTimer()
+  }
   const timeoutPromise=new Promise((_,reject)=>{
-    timer=setTimeout(()=>{
-      timedOut=true
-      const err=createTimeoutError(timeoutMs)
-      controller?.abort(err)
-      reject(err)
-    },timeoutMs)
+    rejectTimeout=reject
+    armStallTimer()
+    if(ceilingMs>0){
+      hardTimer=setTimeout(()=>triggerTimeout(ceilingMs),ceilingMs)
+    }
   })
   return Promise.race([
-    Promise.resolve().then(()=>run(controller?.signal??outerSignal)),
+    Promise.resolve().then(()=>run(controller?.signal??outerSignal,touchProgress)),
     timeoutPromise
   ]).catch(error=>{
-    if(timedOut)throw createTimeoutError(timeoutMs)
+    if(timedOutMs>0)throw createTimeoutError(timedOutMs)
     throw error
   }).finally(()=>{
-    if(timer!==null)clearTimeout(timer)
+    settled=true
+    if(stallTimer!==null)clearTimeout(stallTimer)
+    if(hardTimer!==null)clearTimeout(hardTimer)
     outerSignal?.removeEventListener?.('abort',onOuterAbort)
   })
 }
@@ -44,6 +66,7 @@ export async function retryLoad(load,{
   timeoutMs=0,
   timeoutScale=1,
   maxTimeoutMs=0,
+  hardTimeoutMs=0,
   tag='',
   signal,
   random=Math.random,
@@ -59,7 +82,7 @@ export async function retryLoad(load,{
         :timeoutMs)
       :0
     try{
-      return await withAttemptTimeout(load,attemptTimeout,signal)
+      return await withAttemptTimeout(load,attemptTimeout,signal,hardTimeoutMs)
     }catch(error){
       const callerAborted=!!signal?.aborted
       const status=error?.status

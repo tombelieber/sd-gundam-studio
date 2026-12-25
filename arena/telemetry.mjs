@@ -12,8 +12,8 @@ const BACKENDS = new Set(['webgpu', 'webgl2', 'unknown'])
 const OS_LIST = new Set(['ios', 'ipados', 'android', 'macos', 'windows', 'linux', 'unknown'])
 const BROWSER_LIST = new Set(['safari', 'chrome', 'edge', 'firefox', 'inapp', 'unknown'])
 const CAUSES = new Set([
-  'smooth', 'shader-compile', 'texture-upload', 'planar-mirror', 'gpu-driver-stall',
-  'world-cpu', 'render-draw', 'hud-audio', 'browser-longtask', 'driver-frame-drop',
+  'smooth', 'shader-compile', 'texture-upload', 'resource-evict', 'planar-mirror', 'gpu-driver-stall',
+  'world-cpu', 'render-draw', 'hud-audio', 'browser-loaf', 'browser-longtask', 'driver-frame-drop',
   'crash-reload', 'contextlost', 'boot-start', 'boot-stall', 'boot-error', 'unknown', 'none'
 ])
 const VERDICTS = new Set([...CAUSES, 'healthy', 'degraded', 'critical'])
