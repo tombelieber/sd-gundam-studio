@@ -29,6 +29,7 @@ import {
 } from './perf-gate.mjs'
 import {
   ALL_PERF_SPECS,
+  READ_GPU_HEALTH_EXPR,
   WEBGPU_UNCAPTURED_ERROR_INIT_SCRIPT,
   assertGuiHostReady,
   buildChromiumMetalArgs,
@@ -154,6 +155,16 @@ export function evaluate120HzTarget(runResult, targetSpec = {}, specMeta = null)
   const maxHitches50 = Number(targetSpec.maxHitches50 ?? 0)
   const maxFreezes120 = Number(targetSpec.maxFreezes120 ?? 0)
   const failures = []
+
+  if ((runResult?.webgpuUncapturedErrors ?? 0) > 0) {
+    failures.push(`WebGPU uncaptured errors: ${runResult.webgpuUncapturedErrors} > 0`)
+  }
+  if ((runResult?.zeroSizeBuffers ?? 0) > 0) {
+    failures.push(`Zero-size GPUBuffers: ${runResult.zeroSizeBuffers} > 0`)
+  }
+  if (runResult?.deviceLost) {
+    failures.push(`WebGPU device lost: ${runResult.deviceLost}`)
+  }
 
   if (is60HzWebKit) {
     const minPaced60 = Number(targetSpec.minPaced60Pct ?? 97.0)
@@ -523,6 +534,7 @@ async function runChromiumScenario({ url, spec, scenario, durationSec, cdpUrl, c
     await page.connect()
     await page.send('Page.enable')
     await page.send('Runtime.enable')
+    await page.send('Page.addScriptToEvaluateOnNewDocument', { source: WEBGPU_UNCAPTURED_ERROR_INIT_SCRIPT })
     await chrome.browser.send('Target.activateTarget', { targetId }).catch(() => {})
     await page.send('Page.bringToFront').catch(() => {})
     if (spec.ua) {
@@ -664,7 +676,7 @@ async function runChromiumScenario({ url, spec, scenario, durationSec, cdpUrl, c
       }
     }
 
-    const { rafList, rep, eng, bufferSize } = await page.evalJson(`(() => {
+    const { rafList, rep, eng, bufferSize, gpuHealth } = await page.evalJson(`(() => {
       try { performance.mark('audit-end') } catch {}
       window.__bench120Active = false
       const c = document.querySelector('canvas')
@@ -673,6 +685,7 @@ async function runChromiumScenario({ url, spec, scenario, durationSec, cdpUrl, c
         rep: window.__arenaMetrics?.report?.() || {},
         eng: window.__arenaEngine || null,
         bufferSize: c ? [c.width, c.height] : null,
+        gpuHealth: ${READ_GPU_HEALTH_EXPR},
       }
     })()`)
 
@@ -732,6 +745,9 @@ async function runChromiumScenario({ url, spec, scenario, durationSec, cdpUrl, c
       hitches33: rep?.hitches33 ?? 0,
       hitches50: rep?.hitches50 ?? 0,
       freezes120: rep?.freezes120 ?? 0,
+      webgpuUncapturedErrors: gpuHealth?.uncapturedCount ?? 0,
+      zeroSizeBuffers: gpuHealth?.zeroSizeBuffers ?? 0,
+      deviceLost: gpuHealth?.deviceLost ?? null,
       drawCallsEnd: rep?.gpu?.calls ?? null,
       trianglesEnd: rep?.gpu?.triangles ?? null,
       postGcHeapMb,
@@ -850,7 +866,7 @@ async function runWebKitScenario({ webkitBrowser, url, spec, scenario, durationS
       await sleep(totalMs)
     }
 
-    const { rafList, rep, eng, bufferSize } = await page.evaluate(() => {
+    const { rafList, rep, eng, bufferSize, gpuHealth } = await page.evaluate((readExpr) => {
       window.__bench120Active = false
       const c = document.querySelector('canvas')
       return {
@@ -865,8 +881,9 @@ async function runWebKitScenario({ webkitBrowser, url, spec, scenario, durationS
           gpuDriverStalls50: window.__arenaEngine.gpuDriverStalls50,
         } : null,
         bufferSize: c ? [c.width, c.height] : null,
+        gpuHealth: (0, eval)(readExpr),
       }
-    })
+    }, READ_GPU_HEALTH_EXPR)
     const truthful = extractTruthfulFrameMetrics(rep, eng)
     const vramInfo = extractTruthfulVram(eng, rep)
     return {
@@ -895,6 +912,9 @@ async function runWebKitScenario({ webkitBrowser, url, spec, scenario, durationS
       hitches33: rep?.hitches33 ?? 0,
       hitches50: rep?.hitches50 ?? 0,
       freezes120: rep?.freezes120 ?? 0,
+      webgpuUncapturedErrors: gpuHealth?.uncapturedCount ?? 0,
+      zeroSizeBuffers: gpuHealth?.zeroSizeBuffers ?? 0,
+      deviceLost: gpuHealth?.deviceLost ?? null,
       drawCallsEnd: rep?.gpu?.calls ?? null,
       trianglesEnd: rep?.gpu?.triangles ?? null,
       postGcHeapMb: null,

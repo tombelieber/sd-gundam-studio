@@ -1883,13 +1883,39 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
       errs.push('Upland branches must upload their WebGPU _wgInstStorage mirror')
     }
     const gate = src('scripts/perf-gate.mjs')
-    if (gate && /function runWebKitSpecDrill\b/.test(gate) && (!/mobilePeakRoute/.test(gate) || !/zeroSizeBuffers/.test(gate))) {
-      errs.push('perf-gate must replay the mobile Peak route on real WebKit and assert zero uncaptured errors / zero-size GPUBuffers')
+    if (gate && /function runWebKitSpecDrill\b/.test(gate)) {
+      if (!/mobilePeakRoute/.test(gate) || !/zeroSizeBuffers/.test(gate)) {
+        errs.push('perf-gate must replay the mobile Peak route on real WebKit and assert zero uncaptured errors / zero-size GPUBuffers')
+      }
+      if (!/addScriptToEvaluateOnNewDocument.*WEBGPU_UNCAPTURED_ERROR_INIT_SCRIPT/.test(gate)) {
+        errs.push('perf-gate Chromium runner must inject WEBGPU_UNCAPTURED_ERROR_INIT_SCRIPT via addScriptToEvaluateOnNewDocument')
+      }
+      if (!/canvasFrozen/.test(gate) || !/canvasBlack/.test(gate)) {
+        errs.push('perf-gate must check swapchain canvasFrozen and canvasBlack pixel liveness')
+      }
+    }
+    const rb = src('arena/renderer-backend.mjs')
+    if (rb && /function createArenaRenderer\b/.test(rb)) {
+      if (!/uncapturederror/.test(rb) || !/\.lost\?\.then/.test(rb) || !/zeroSizeBufferAttempts/.test(rb)) {
+        errs.push('arena/renderer-backend.mjs must hook GPUDevice uncapturederror, .lost, and zeroSizeBufferAttempts guard')
+      }
+    }
+    const mainSrc = src('arena/main.mjs')
+    if (mainSrc && /createRenderWorkerGame\(/.test(mainSrc) && (!/onGpuError:handleGpuError/.test(mainSrc) || !/telemetry\.flush\('freeze-alert'\)/.test(mainSrc))) {
+      errs.push('arena/main.mjs must wire onGpuError into telemetry freeze-alert flushing')
+    }
+    const lm = src('arena/lm-materials.mjs')
+    if (lm && /TSL\.normalize\(TSL\.vec3\(outward\.z/.test(lm)) {
+      errs.push('arena/lm-materials.mjs must use zero-safe normalization instead of raw TSL.normalize(TSL.vec3(outward.z, ...))')
+    }
+    const b120 = src('scripts/bench-120hz-target.mjs')
+    if (b120 && /function evaluate120HzTarget\b/.test(b120) && (!/webgpuUncapturedErrors/.test(b120) || !/zeroSizeBuffers/.test(b120))) {
+      errs.push('scripts/bench-120hz-target.mjs must fail closed on webgpuUncapturedErrors and zeroSizeBuffers')
     }
     record(
       'webgpu-peak-freeze-guards',
       errs.length === 0,
-      errs.length ? errs.join('; ') : 'sealed released meshes, clamped draw ranges, NaN-safe facade normals, bough storage sync, WebKit Peak route gate',
+      errs.length ? errs.join('; ') : 'sealed released meshes, 0B-buffer runtime guard, GPU error telemetry, clamped draw ranges, NaN-safe normals, bough storage sync, Chromium+WebKit swapchain liveness gates',
     )
   }
 

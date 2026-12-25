@@ -153,3 +153,124 @@ test('Upland branches refresh their WebGPU storage mirror on every Peak rebuild'
   assert.ok(leaves.count > 0)
   assert.ok(version > 0, '_wgInstStorage must be re-uploaded when bough matrices change')
 })
+
+test('createArenaRenderer blocks 0-byte GPUBuffer creation and forwards uncapturederror + unexpected device loss', async () => {
+  const { createArenaRenderer } = await import('./renderer-backend.mjs')
+  const listeners = new Map()
+  let resolveLost
+  const lostPromise = new Promise(r => { resolveLost = r })
+  const seenByteLengths = []
+  const backend = {
+    isWebGPUBackend: true,
+    device: {
+      addEventListener(type, fn) { listeners.set(type, fn) },
+      lost: lostPromise,
+    },
+    get() { return {} },
+    attributeUtils: {
+      createAttribute(attr) {
+        const target = attr?.isInterleavedBufferAttribute ? attr.data : attr
+        seenByteLengths.push(target.array?.byteLength ?? -1)
+      },
+    },
+  }
+  class FakeWebGPURenderer {
+    constructor() {
+      this.backend = backend
+      this.userData = {}
+      this.shadowMap = {}
+    }
+    async init() {}
+    dispose() { resolveLost({ reason: 'destroyed', message: 'clean dispose' }) }
+  }
+  const reported = []
+  const res = await createArenaRenderer({}, {
+    preference: 'webgpu',
+    skipAdapterProbe: true,
+    tslRuntime: { WebGPU: { WebGPURenderer: FakeWebGPURenderer, ACESFilmicToneMapping: 4, DataTexture: T.DataTexture }, TSL: {}, bloom: null },
+    onGpuError: ev => reported.push(ev),
+  })
+  const emptyAttr = new T.BufferAttribute(new Uint32Array(0), 1)
+  emptyAttr.name = 'emptyIdx'
+  backend.attributeUtils.createAttribute(emptyAttr, 28)
+  assert.ok(seenByteLengths[0] > 0, '0-byte attribute must be replaced with a non-zero buffer for createAttribute')
+  assert.equal(emptyAttr.array.length, 0, 'caller attribute CPU array stays empty')
+  assert.equal(res.gpuDiagnostics.zeroSizeBufferAttempts, 1)
+  assert.equal(reported[0].kind, 'zero-byte-buffer')
+
+  listeners.get('uncapturederror')({ error: { message: 'drawIndexed invalid' } })
+  assert.equal(res.gpuDiagnostics.uncapturedErrors, 1)
+  assert.equal(reported[1].kind, 'uncapturederror')
+
+  // Unexpected loss (before dispose) reports device-lost; clean dispose suppresses 'destroyed'.
+  const prevLost = resolveLost
+  const unexpectedLost = createArenaRenderer({}, {
+    preference: 'webgpu',
+    skipAdapterProbe: true,
+    tslRuntime: { WebGPU: { WebGPURenderer: class { constructor() { this.backend = { isWebGPUBackend: true, device: { addEventListener() {}, lost: Promise.resolve({ reason: 'unknown', message: 'gpu reset' }) }, get: () => ({}), attributeUtils: { createAttribute() {} } }; this.userData = {}; this.shadowMap = {} } async init() {} dispose() {} }, ACESFilmicToneMapping: 4, DataTexture: T.DataTexture }, TSL: {}, bloom: null },
+    onGpuError: ev => reported.push(ev),
+  })
+  await unexpectedLost
+  await new Promise(r => setImmediate(r))
+  assert.ok(reported.some(e => e.kind === 'device-lost' && e.message.includes('gpu reset')))
+
+  res.dispose()
+  prevLost({ reason: 'destroyed', message: 'ignored' })
+  await new Promise(r => setImmediate(r))
+  assert.equal(res.gpuDiagnostics.deviceLost, '')
+})
+
+test('canopyMesh delta-restore (!dirty) updates match a full rebuild byte-for-byte with zero subarray allocations', () => {
+  const crowns = [], colors = []
+  for (let i = 0; i < 200; ++i) {
+    crowns.push(-470 + (i % 20) * 6, 45, 300 + Math.floor(i / 20) * 6, 1.2)
+    colors.push(0.05, 0.09, 0.03)
+  }
+  const make = () => {
+    const c = canopyMesh(crowns.slice(), colors.slice(), { horizon: () => 0.1 }, new T.Texture(), { value: new T.Vector4(0.6, 0.7, -0.3, 1) })
+    c.surveyPeak(true, 17)
+    return c
+  }
+  const inc = make()
+  const full = make()
+  const camera = new T.PerspectiveCamera(54, 1.6, 0.14, 3500)
+  camera.position.set(-430, 56, 320)
+  camera.lookAt(-420, 45, 340)
+  camera.updateMatrixWorld()
+  inc.update(0, camera, {})
+  full.update(0, camera, {})
+
+  const origSubarray = Float32Array.prototype.subarray
+  let subarrays = 0
+  Float32Array.prototype.subarray = function (...args) { subarrays++; return origSubarray.apply(this, args) }
+  try {
+    for (let k = 1; k <= 8; k++) {
+      camera.position.set(-430 + k * 6.5, 56, 320 + k * 2)
+      camera.lookAt(-420, 45, 340)
+      camera.updateMatrixWorld()
+      inc.update(k, camera, {})
+      full.surveyPeak(true, 17) // forces dirty = true full rebuild
+      full.update(k, camera, {})
+      const n = inc.mesh.geometry.instanceCount
+      assert.equal(n, full.mesh.geometry.instanceCount, `step ${k} instanceCount`)
+      assert.deepEqual(
+        Array.from(inc.mesh.geometry.getAttribute('crown').array.slice(0, n * 4)),
+        Array.from(full.mesh.geometry.getAttribute('crown').array.slice(0, n * 4)),
+        `step ${k} crown parity`
+      )
+      assert.deepEqual(
+        Array.from(inc.mesh.geometry.getAttribute('color').array.slice(0, n * 3)),
+        Array.from(full.mesh.geometry.getAttribute('color').array.slice(0, n * 3)),
+        `step ${k} color parity`
+      )
+      assert.deepEqual(
+        Array.from(inc.mesh.geometry.getAttribute('occlusion').array.slice(0, n * 2)),
+        Array.from(full.mesh.geometry.getAttribute('occlusion').array.slice(0, n * 2)),
+        `step ${k} occlusion parity`
+      )
+    }
+    assert.equal(subarrays, 0)
+  } finally {
+    Float32Array.prototype.subarray = origSubarray
+  }
+})

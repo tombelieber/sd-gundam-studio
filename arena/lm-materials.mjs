@@ -221,9 +221,12 @@ export function facadeMaterial(scene) {
       const night = uWeather.x, wet = uWeather.y, flash = uWeather.z, cloud = uWeather.w
       const dark = TSL.smoothstep(0.72, 1.0, night)
       const dusk = TSL.smoothstep(0.065, 0.71, night)
-      const outward = TSL.normalize(TSL.modelWorldMatrix.mul(TSL.vec4(nrmLocal, 0.0)).xyz).toVar()
+      const rawOutward = TSL.modelWorldMatrix.mul(TSL.vec4(nrmLocal, 0.0)).xyz
+      const outward = rawOutward.div(TSL.max(TSL.length(rawOutward), 1e-4)).toVar()
       const horiz = TSL.abs(outward.y).greaterThan(0.72)
-      const axis = TSL.select(horiz, TSL.vec3(1, 0, 0), TSL.normalize(TSL.vec3(outward.z, 0, outward.x.negate())).mul(TSL.select(TSL.abs(outward.z).greaterThan(TSL.abs(outward.x)), TSL.sign(outward.z), TSL.sign(outward.x))))
+      const hTan = TSL.vec3(outward.z, 0, outward.x.negate())
+      const hTanUnit = hTan.div(TSL.max(TSL.length(hTan), 1e-4))
+      const axis = TSL.select(horiz, TSL.vec3(1, 0, 0), hTanUnit.mul(TSL.select(TSL.abs(outward.z).greaterThan(TSL.abs(outward.x)), TSL.sign(outward.z), TSL.sign(outward.x))))
       const up0 = TSL.cross(outward, axis)
       const up = up0.mul(TSL.select(horiz, TSL.sign(up0.z), TSL.sign(up0.y)))
       const uvLm = panelV.xy

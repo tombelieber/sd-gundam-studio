@@ -7,6 +7,40 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-25-webgpu-self-healing-smooth-peak': Object.freeze([
+    {
+      id: 'v135-peak-stability',
+      kind: 'single',
+      src: M('v135-peak-stability.webp'),
+      tag: {
+        en: 'SELF-HEALING · PEAK FLIGHT',
+        'zh-HK': '自動保護・山頂飛行',
+        'zh-TW': '自動保護・山頂飛行',
+        'zh-CN': '自动保护・山顶飞行',
+        ja: '自動保護・ピーク飛行',
+        ko: '자동 보호 · 피크 비행',
+        th: 'ป้องกันอัตโนมัติ · บินเดอะพีค'
+      },
+      title: {
+        en: 'Cleaner Landmarks, Lighter Peak Forest Updates & Self-Healing Rendering',
+        'zh-HK': '地標天台更乾淨・山頂樹林更輕快・繪圖自動保護',
+        'zh-TW': '地標屋頂更乾淨・山頂樹林更輕快・繪圖自動保護',
+        'zh-CN': '地标屋顶更干净・山顶树林更轻快・绘图自动保护',
+        ja: 'ランドマーク改善・ピーク森林の軽量化・自動保護',
+        ko: '랜드마크 개선 · 피크 숲 경량화 · 렌더링 자동 보호',
+        th: 'แลนด์มาร์กสะอาดขึ้น · ป่าเดอะพีคเบาขึ้น · ป้องกันการเรนเดอร์อัตโนมัติ'
+      },
+      caption: {
+        en: 'Verified across desktop, MacBook Retina, iPhone Safari, mobile Chrome and Android: live animated flight across Central and Victoria Peak with zero stalls or dark patches.',
+        'zh-HK': '通過桌面、MacBook Retina、iPhone Safari、手機 Chrome 同 Android 全規格實測：中環至太平山頂全程流暢飛行，零卡頓、零異常黑塊。',
+        'zh-TW': '通過桌面、MacBook Retina、iPhone Safari、手機 Chrome 與 Android 全規格實測：中環至太平山頂全程流暢飛行，零卡頓、零異常黑塊。',
+        'zh-CN': '通过桌面、MacBook Retina、iPhone Safari、手机 Chrome 与 Android 全规格实測：中环至太平山顶全程流畅飞行，零卡顿、零异常黑块。',
+        ja: 'デスクトップ、MacBook Retina、iPhone Safari、モバイルChrome、Androidの全環境で検証済み。中環〜ビクトリアピークを停止や暗い斑点なく滑らかに飛行できます。',
+        ko: '데스크톱, MacBook Retina, iPhone Safari, 모바일 Chrome, Android 전 사양 검증 완료. 센트럴~빅토리아 피크 구간을 멈춤과 검은 반점 없이 부드럽게 비행합니다.',
+        th: 'ผ่านการทดสอบครบทั้งเดสก์ท็อป MacBook Retina, iPhone Safari, Chrome มือถือ และ Android บินผ่านเซ็นทรัลสู่เดอะพีคได้ลื่นไหลไม่มีสะดุดหรือรอยมืด'
+      }
+    }
+  ]),
   '2026-12-25-room-stability-reconnect': Object.freeze([
     {
       id: 'v134-room-stability',

@@ -652,6 +652,10 @@ function startWorkerRuntime(scope) {
           computeCapacity: eng?.computeCapacity ?? 0,
           combatReady: Boolean(eng?.combatReady),
           ios120Active: Boolean(eng?.ios120Active),
+          gpuErrors: eng?.gpuErrors ?? 0,
+          zeroSizeBuffers: eng?.zeroSizeBuffers ?? 0,
+          gpuDeviceLost: eng?.gpuDeviceLost || '',
+          lastGpuError: eng?.lastGpuError || '',
           hudMs: lastHudMs,
           ...(tslDebug ? { districts: game.getDistrictDebug?.() ?? null } : {}),
         }
@@ -1042,6 +1046,7 @@ function startWorkerRuntime(scope) {
           enginePreference: msg.enginePreference,
           search: msg.search || '',
           offscreenWorker: true,
+          onGpuError: ev => post({ type: MSG.ERROR, code: 'WEBGPU_ERROR', message: ev?.message || 'WebGPU error', gpuError: ev }),
           onBeforeOptics,
           onWarmExtra: warmHangarExtras,
         }
@@ -1105,6 +1110,10 @@ function startWorkerRuntime(scope) {
           computeCapacity: eng?.computeCapacity ?? 0,
           combatReady: Boolean(eng?.combatReady),
           ios120Active: Boolean(eng?.ios120Active),
+          gpuErrors: eng?.gpuErrors ?? 0,
+          zeroSizeBuffers: eng?.zeroSizeBuffers ?? 0,
+          gpuDeviceLost: eng?.gpuDeviceLost || '',
+          lastGpuError: eng?.lastGpuError || '',
         },
         q: game.q,
       })

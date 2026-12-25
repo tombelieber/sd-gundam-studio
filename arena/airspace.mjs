@@ -372,6 +372,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     coarseMobile,
     lowGpu,
     preference:options?.enginePreference,
+    onGpuError:options?.onGpuError,
     search:typeof options?.search==='string'?options.search:(typeof location==='object'?location.search:'')
   })
   const {renderer,degraded,desynchronized,isWebGPU,backend}=arenaBackend
@@ -1592,6 +1593,10 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     get computeCapacity(){return computeFx.capacity},
     get combatReady(){return Boolean(webgpuCombatWarmed&&(!isWebGPU||linked))},
     get ios120Active(){return false},
+    get gpuErrors(){return arenaBackend.gpuDiagnostics?.uncapturedErrors||0},
+    get zeroSizeBuffers(){return arenaBackend.gpuDiagnostics?.zeroSizeBufferAttempts||0},
+    get gpuDeviceLost(){return arenaBackend.gpuDiagnostics?.deviceLost||''},
+    get lastGpuError(){return arenaBackend.gpuDiagnostics?.lastError||''},
     get autoFit(){return autoFitMeta}
   }
   if(typeof window==='object'&&window)window.__arenaEngine=engineInfo

@@ -429,6 +429,74 @@ export async function createArenaRenderer(canvas, opts = {}) {
         renderer.userData.desynchronized = false
         renderer.userData.sceneSamples = 0
         renderer.userData.tbdrFriendly = coarseMobile || /Apple|Mali|Adreno/i.test(String(adapter?.info?.vendor || ''))
+
+        // First-class WebGPU health diagnostics + 0-byte GPUBuffer self-healing guard.
+        const gpuDiagnostics = {
+          uncapturedErrors: 0,
+          zeroSizeBufferAttempts: 0,
+          deviceLost: '',
+          lastError: ''
+        }
+        renderer.userData.gpuDiagnostics = gpuDiagnostics
+        let backendDisposed = false
+        const notifyGpuError = (kind, rawMsg) => {
+          const msg = String(rawMsg || kind).replace(/\s+/g, ' ').trim().slice(0, 120)
+          gpuDiagnostics.lastError = msg
+          if (typeof opts.onGpuError === 'function') {
+            try {
+              opts.onGpuError({
+                kind,
+                message: msg,
+                uncapturedErrors: gpuDiagnostics.uncapturedErrors,
+                zeroSizeBufferAttempts: gpuDiagnostics.zeroSizeBufferAttempts,
+                deviceLost: gpuDiagnostics.deviceLost
+              })
+            } catch {}
+          }
+        }
+        const gpuDevice = renderer.backend?.device
+        gpuDevice?.addEventListener?.('uncapturederror', (ev) => {
+          gpuDiagnostics.uncapturedErrors = Math.min(10000, gpuDiagnostics.uncapturedErrors + 1)
+          const msg = ev?.error?.message || ev?.error || 'WebGPU uncapturederror'
+          if (Array.isArray(globalThis.__gpuUncapturedErrors)) {
+            globalThis.__gpuUncapturedErrors.push(String(msg))
+          }
+          notifyGpuError('uncapturederror', msg)
+        })
+        gpuDevice?.lost?.then?.((info) => {
+          if (backendDisposed || info?.reason === 'destroyed') return
+          const reason = `${info?.reason || 'lost'}: ${info?.message || ''}`.trim().slice(0, 120)
+          gpuDiagnostics.deviceLost = reason
+          if (globalThis.__gpuDeviceLost !== undefined) globalThis.__gpuDeviceLost = reason
+          notifyGpuError('device-lost', reason)
+        })
+        const attrUtils = renderer.backend?.attributeUtils
+        if (attrUtils && typeof attrUtils.createAttribute === 'function' && !attrUtils.__sdgZeroByteGuarded) {
+          const origCreateAttr = attrUtils.createAttribute.bind(attrUtils)
+          attrUtils.createAttribute = function createAttributeZeroByteGuarded(attribute, usage) {
+            const bufAttr = attribute?.isInterleavedBufferAttribute ? attribute.data : attribute
+            if (bufAttr && !renderer.backend?.get?.(bufAttr)?.buffer && (!bufAttr.array || bufAttr.array.byteLength === 0)) {
+              gpuDiagnostics.zeroSizeBufferAttempts = Math.min(10000, gpuDiagnostics.zeroSizeBufferAttempts + 1)
+              if (Array.isArray(globalThis.__gpuZeroSizeBuffers)) {
+                globalThis.__gpuZeroSizeBuffers.push(usage ?? -1)
+              }
+              notifyGpuError('zero-byte-buffer', `WebGPU 0B buffer blocked: ${bufAttr.name || usage || 'attr'}`)
+              const Ctor = bufAttr.array?.constructor && bufAttr.array.constructor !== Array ? bufAttr.array.constructor : Uint32Array
+              const stride = Math.max(1, bufAttr.stride || bufAttr.itemSize || 1)
+              const elemCount = Math.max(4, Math.min(1_048_576, (bufAttr.count || 1) * stride))
+              const savedEmpty = bufAttr.array
+              bufAttr.array = new Ctor(elemCount)
+              try {
+                return origCreateAttr(attribute, usage)
+              } finally {
+                bufAttr.array = savedEmpty || new Ctor(0)
+              }
+            }
+            return origCreateAttr(attribute, usage)
+          }
+          Object.defineProperty(attrUtils, '__sdgZeroByteGuarded', { value: true })
+        }
+
         state.activeWebGPU = true
         syncGlobalRuntime()
         return {
@@ -438,10 +506,12 @@ export async function createArenaRenderer(canvas, opts = {}) {
           degraded: false,
           desynchronized: false,
           adapterInfo,
+          gpuDiagnostics,
           tsl: TSL,
           webgpu: WebGPU,
           bloom,
           dispose() {
+            backendDisposed = true
             state.activeWebGPU = false
             syncGlobalRuntime()
             renderer.dispose?.()
@@ -475,6 +545,7 @@ export async function createArenaRenderer(canvas, opts = {}) {
     isWebGPU: false,
     degraded: Boolean(glResult.degraded || webgpuFailed),
     desynchronized: Boolean(glResult.desynchronized),
+    gpuDiagnostics: { uncapturedErrors: 0, zeroSizeBufferAttempts: 0, deviceLost: '', lastError: '' },
     tsl: null,
     webgpu: null,
     bloom: null,

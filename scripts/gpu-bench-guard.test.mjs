@@ -8,6 +8,7 @@ import {
   claimGpuBenchLock,
   parsePmsetBattery,
   releaseGpuBenchLock,
+  waitForQuietSystemLoad,
   warmStaticSiteCache,
   withGpuBenchLock,
 } from './gpu-bench-guard.mjs'
@@ -121,4 +122,39 @@ test('warmStaticSiteCache warms play.html, startup scripts, and paths json asset
   assert.equal(res.skipped, false)
   assert.equal(res.filesWarmed, 4)
   assert.ok(res.bytesWarmed > 100)
+})
+
+test('waitForQuietSystemLoad returns immediately when uncontended, waits until quiet, and bounds timeout', async () => {
+  const quiet = await waitForQuietSystemLoad({
+    inspectFn: () => ({ cores: 18, load1: 2.1, contended: false }),
+    maxWaitSec: 5,
+    pollMs: 10,
+  })
+  assert.equal(quiet.settled, true)
+  assert.equal(quiet.waitedSec, 0)
+
+  let calls = 0
+  let waitEvents = 0
+  const recovered = await waitForQuietSystemLoad({
+    inspectFn: () => {
+      calls += 1
+      return { cores: 18, load1: calls < 3 ? 11.4 : 3.2, contended: calls < 3 }
+    },
+    maxWaitSec: 5,
+    pollMs: 10,
+    onWait: () => { waitEvents += 1 },
+  })
+  assert.equal(recovered.settled, true)
+  assert.equal(recovered.load1, 3.2)
+  assert.equal(calls, 3)
+  assert.equal(waitEvents, 2)
+
+  const timedOut = await waitForQuietSystemLoad({
+    inspectFn: () => ({ cores: 18, load1: 14.0, contended: true }),
+    maxWaitSec: 0.05,
+    pollMs: 15,
+    onWait: () => {},
+  })
+  assert.equal(timedOut.settled, false)
+  assert.equal(timedOut.contended, true)
 })

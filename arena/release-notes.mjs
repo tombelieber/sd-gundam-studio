@@ -26,10 +26,10 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-25-room-stability-reconnect',
-    version: 'v1.34',
+    id: '2026-12-25-webgpu-self-healing-smooth-peak',
+    version: 'v1.35',
     date: '2026-12-25',
-    category: 'multiplayer',
+    category: 'performance',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -39,6 +39,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Cleaner Landmark Rooftops, Smoother Peak Forest Flight & Self-Healing Graphics',
+      'zh-HK': '地標天台更乾淨・飛越山頂樹林更順暢・繪圖自動修復保護',
+      'zh-TW': '地標屋頂更乾淨・飛越山頂樹林更順暢・繪圖自動修復保護',
+      'zh-CN': '地标屋顶更干净・飞越山顶树林更顺畅・绘图自动修复保护',
+      ja: 'ランドマーク屋上の表示改善・ピーク上空の森がさらに滑らかに・自動復旧ガード強化',
+      ko: '랜드마크 옥상 음영 개선 · 피크 숲 비행 부드러움 강화 · 그래픽 자동 복구',
+      th: 'หลังคาตึกแลนด์มาร์กสะอาดตาขึ้น · บินเหนือป่าเดอะพีคลื่นขึ้น · ระบบกันภาพค้างอัตโนมัติ'
+    },
+    summary: {
+      en: 'Strengthened graphics stability across mobile and desktop so empty or missing geometry buffers can never stall a frame, cleaned up rare dark shading speckles on horizontal landmark rooftops and podiums, and cut redundant per-movement forest updates while cruising along the Victoria Peak ridge.',
+      'zh-HK': '全面加強手機同桌面版繪圖穩定性，就算遇到異常空幾何數據都會自動保護唔會拖停畫面；修正部分地標平坦天台同基座偶發嘅暗斑陰影；並大幅減少飛越太平山頂山脊時嘅樹林重複更新，飛行同對戰更順滑。',
+      'zh-TW': '全面加強手機與桌面版繪圖穩定性，即使遇到異常空幾何資料也會自動保護不讓畫面停擺；修正部分地標平坦屋頂與基座偶發的暗斑陰影；並大幅減少飛越太平山頂稜線時的樹林重複更新，飛行與對戰更順暢。',
+      'zh-CN': '全面加强手机与桌面版绘图稳定性，即使遇到异常空几何数据也会自动保护不让画面停摆；修正部分地标平坦屋顶与基座偶发的暗斑阴影；并大幅减少飞越太平山顶山脊时的树林重复更新，飞行与对战更顺畅。',
+      ja: 'モバイルとデスクトップで空のジオメトリがフレームを止めない自動保護を導入し、ランドマークの水平な屋上や基壇に出る稀な暗い斑点を解消しました。さらにビクトリアピーク尾根を飛行中の森林データ再計算を削減し、より滑らかに飛べるよう改善しています。',
+      ko: '모바일과 데스크톱에서 비어 있는 지오메트리가 프레임을 멈추지 않도록 자동 보호를 강화하고, 랜드마크 수평 옥상과 포디움의 드문 어두운 반점을 제거했습니다. 또한 빅토리아 피크 능선을 비행할 때 숲의 불필요한 재계산을 줄여 더욱 부드럽게 비행할 수 있습니다.',
+      th: 'เพิ่มระบบป้องกันอัตโนมัติทั้งบนมือถือและเดสก์ท็อปไม่ให้ข้อมูลโมเดลว่างทำให้เฟรมค้าง แก้รอยมืดที่เกิดได้บนหลังคาเรียบและฐานตึกแลนด์มาร์ก และลดการคำนวณต้นไม้ซ้ำซ้อนขณะบินเลียบสันเขาเดอะพีคเพื่อให้บินได้ลื่นยิ่งขึ้น'
+    },
+    highlights: {
+      en: [
+        'Self-healing graphics safety: desktop, iPhone Safari, mobile Chrome and laptops now recover cleanly from unexpected empty geometry instead of freezing or dimming the view.',
+        'Cleaner landmark shading: flat rooftops, podiums and sloped edges on iconic Hong Kong towers avoid dark calculation glitches across all lighting conditions.',
+        'Lighter Peak ridge flight: flying across Victoria Peak only refreshes changed treetops instead of rebuilding the whole forest every few metres.'
+      ],
+      'zh-HK': [
+        '繪圖自動保護：桌面、iPhone Safari、手機 Chrome 同手提電腦遇到異常空幾何數據都會自動擋截保護，唔會再因為單一物件搞到成個畫面定格或者變黑。',
+        '地標陰影更乾淨：香港主要地標嘅平坦天台、基座同斜邊喺唔同天氣同光照下都唔會再出現計算暗斑。',
+        '飛越山頂更輕快：喺太平山頂山脊飛行時，樹林只會局部更新有變動嘅樹冠，唔再每飛幾米就成片重建。'
+      ],
+      'zh-TW': [
+        '繪圖自動保護：桌面、iPhone Safari、手機 Chrome 與筆電遇到異常空幾何資料都會自動攔截保護，不再因單一物件導致整個畫面停格或變黑。',
+        '地標陰影更乾淨：香港主要地標的平坦屋頂、基座與斜邊在不同天氣與光照下不再出現計算暗斑。',
+        '飛越山頂更輕快：在太平山頂稜線飛行時，樹林只會局部更新有變動的樹冠，不再每飛幾公尺就整片重建。'
+      ],
+      'zh-CN': [
+        '绘图自动保护：桌面、iPhone Safari、手机 Chrome 与笔记本遇到异常空几何数据都会自动拦截保护，不再因单一物件导致整个画面停格或变黑。',
+        '地标阴影更干净：香港主要地标的平坦屋顶、基座与斜边在不同天气与光照下不再出现计算暗斑。',
+        '飞越山顶更轻快：在太平山顶山脊飞行时，树林只会局部更新有变动的树冠，不再每飞几米就整片重建。'
+      ],
+      ja: [
+        '自動復旧ガード：デスクトップ・iPhone Safari・モバイルChrome・ノートPCで予期しない空ジオメトリから描画を守り、画面の停止や暗転を防ぎます。',
+        'ランドマーク陰影を改善：香港の主要ランドマークの平坦な屋上や基壇で、天候や照明に関わらず暗い斑点を抑えます。',
+        'ピーク尾根の負荷軽減：飛行中は変化した樹冠だけを更新し、数メートルごとの全体再構築をなくしました。'
+      ],
+      ko: [
+        '그래픽 자동 보호: 데스크톱, iPhone Safari, 모바일 Chrome, 노트북에서 예기치 않은 빈 지오메트리를 자동 차단해 화면 멈춤이나 암전을 예방합니다.',
+        '랜드마크 음영 개선: 어떤 날씨나 조명에서도 홍콩 주요 랜드마크의 평평한 옥상과 포디움에 어두운 반점이 생기지 않도록 정리했습니다.',
+        '피크 능선 비행 경량화: 몇 미터마다 숲 전체를 다시 만들지 않고 바뀐 나무만 부분 갱신해 더 부드럽게 비행합니다.'
+      ],
+      th: [
+        'ระบบป้องกันกราฟิกอัตโนมัติ: ทั้งเดสก์ท็อป iPhone Safari, Chrome มือถือ และโน้ตบุ๊กจะป้องกันข้อมูลโมเดลว่างที่อาจทำให้ภาพค้างหรือมืดได้',
+        'แสงเงาแลนด์มาร์กสะอาดตา: หลังคาเรียบและฐานตึกแลนด์มาร์กสำคัญของฮ่องกงไม่เกิดรอยดำผิดปกติในทุกสภาพอากาศและแสง',
+        'บินเหนือสันเขาเดอะพีคเบาขึ้น: อัปเดตเฉพาะยอดไม้ที่เปลี่ยนตำแหน่งแทนการสร้างป่าใหม่ทั้งหมดทุกไม่กี่เมตร'
+      ]
+    },
+    tip: {
+      en: { keys: ['Peak', 'Free Flight', 'Tab'], text: 'Cruise past Central and across the Victoria Peak ridge on phone or desktop — landmarks stay clean and forest updates stay light.' },
+      'zh-HK': { keys: ['山頂', '自由飛行', 'Tab'], text: '無論手機定桌面飛過中環同太平山頂山脊，地標陰影都更乾淨，樹林飛行亦更輕快順滑。' },
+      'zh-TW': { keys: ['山頂', '自由飛行', 'Tab'], text: '無論手機或桌面飛越中環與太平山頂稜線，地標陰影都更乾淨，樹林飛行也更輕快順暢。' },
+      'zh-CN': { keys: ['山顶', '自由飞行', 'Tab'], text: '无论手机或桌面飞越中环与太平山顶山脊，地标阴影都更干净，树林飞行也更轻快顺畅。' },
+      ja: { keys: ['ピーク', 'フリーフライト', 'Tab'], text: 'スマホでもPCでも中環からピーク尾根を越えてみてください。ランドマークの表示と飛行の滑らかさが向上しています。' },
+      ko: { keys: ['피크', '자유 비행', 'Tab'], text: '휴대폰과 데스크톱 모두에서 센트럴과 빅토리아 피크 능선을 날아보세요. 랜드마크와 숲 비행이 더욱 쾌적해졌습니다.' },
+      th: { keys: ['เดอะพีค', 'บินอิสระ', 'Tab'], text: 'ลองบินผ่านเซ็นทรัลและสันเขาเดอะพีคทั้งบนมือถือและเดสก์ท็อป ตึกแลนด์มาร์กคมสะอาดและบินเหนือป่าได้ลื่นกว่าเดิม' }
+    }
+  },
+  {
+    id: '2026-12-25-room-stability-reconnect',
+    version: 'v1.34',
+    date: '2026-12-25',
+    category: 'multiplayer',
+    featured: false,
+    badge: {
+      en: 'ROOM STABILITY',
+      'zh-HK': '房間穩定',
+      'zh-TW': '房間穩定',
+      'zh-CN': '房间稳定',
+      ja: 'ルーム安定化',
+      ko: '방 안정화',
+      th: 'ห้องเสถียร'
     },
     title: {
       en: 'Stay in the Match Longer: Fewer Disconnects, Seat Recovery & No Mid-Fight Reloads',

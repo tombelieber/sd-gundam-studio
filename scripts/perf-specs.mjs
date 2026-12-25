@@ -372,3 +372,22 @@ export const WEBGPU_UNCAPTURED_ERROR_INIT_SCRIPT = `(() => {
     };
   }
 })();`
+
+/**
+ * Browser-side JS snippet that merges pre-injected GPUDevice hooks (`window.__gpu*`)
+ * with engine-reported WebGPU counters (`window.__arenaEngine`, incl. Offscreen Worker).
+ */
+export const READ_GPU_HEALTH_EXPR = `(() => {
+  const hookErrs = Array.isArray(window.__gpuUncapturedErrors) ? window.__gpuUncapturedErrors : [];
+  const eng = window.__arenaEngine || null;
+  const engErrs = Number(eng?.gpuErrors || 0);
+  const hookZero = Array.isArray(window.__gpuZeroSizeBuffers) ? window.__gpuZeroSizeBuffers.length : 0;
+  const engZero = Number(eng?.zeroSizeBuffers || 0);
+  const lost = window.__gpuDeviceLost || eng?.gpuDeviceLost || null;
+  return {
+    uncapturedCount: Math.max(hookErrs.length, Number.isFinite(engErrs) ? engErrs : 0),
+    sampleErrors: hookErrs.slice(0, 5).concat(eng?.lastGpuError && !hookErrs.length ? [String(eng.lastGpuError)] : []),
+    zeroSizeBuffers: Math.max(hookZero, Number.isFinite(engZero) ? engZero : 0),
+    deviceLost: lost ? String(lost) : null,
+  };
+})()`

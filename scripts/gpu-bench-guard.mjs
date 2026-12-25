@@ -225,6 +225,46 @@ export function checkPowerPreflight({
   return { ok: true, ...parsed, warning }
 }
 
+export async function waitForQuietSystemLoad({
+  inspectFn,
+  maxWaitSec = 120,
+  pollMs = 3000,
+  onWait = null,
+} = {}) {
+  if (typeof inspectFn !== 'function') {
+    throw new Error('waitForQuietSystemLoad requires inspectFn')
+  }
+  const started = Date.now()
+  const deadline = started + Math.max(0, maxWaitSec) * 1000
+  let load = inspectFn()
+  if (!load?.contended) {
+    return { ...load, waitedSec: 0, settled: true }
+  }
+  let loggedWait = false
+  while (load?.contended && Date.now() < deadline) {
+    if (onWait) {
+      onWait(load)
+    } else if (!loggedWait) {
+      loggedWait = true
+      process.stderr.write(`[gpu-bench-guard] Host load contended (load1=${load.load1}/${load.cores} cores); auto-waiting up to ${maxWaitSec}s for quiet Metal window...\n`)
+    }
+    const remainingMs = Math.max(0, deadline - Date.now())
+    if (remainingMs === 0) break
+    await sleepMs(Math.min(pollMs, remainingMs))
+    load = inspectFn()
+  }
+  const waitedSec = Math.round(((Date.now() - started) / 1000) * 10) / 10
+  const settled = !load?.contended
+  if (loggedWait && !onWait) {
+    process.stderr.write(
+      settled
+        ? `[gpu-bench-guard] Host load settled (load1=${load.load1}/${load.cores} cores) after ${waitedSec}s.\n`
+        : `[gpu-bench-guard] Host load still contended (load1=${load.load1}/${load.cores} cores) after ${waitedSec}s; proceeding.\n`,
+    )
+  }
+  return { ...load, waitedSec, settled }
+}
+
 export function warmStaticSiteCache(siteDir, { maxBytes = 64 * 1024 * 1024 } = {}) {
   const absSite = path.resolve(siteDir)
   const playHtmlPath = path.join(absSite, 'play.html')

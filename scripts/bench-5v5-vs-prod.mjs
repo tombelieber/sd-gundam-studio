@@ -29,6 +29,7 @@ import {
   isSoftwareRenderer,
 } from './perf-gate.mjs'
 import {
+  READ_GPU_HEALTH_EXPR,
   USER_AGENTS,
   WEBGPU_UNCAPTURED_ERROR_INIT_SCRIPT,
   assertGuiHostReady,
@@ -427,6 +428,7 @@ async function measure5v5Run(url, profile, { label, chromeBin, cdpUrl = '', allo
     await page.connect()
     await page.send('Page.enable')
     await page.send('Runtime.enable')
+    await page.send('Page.addScriptToEvaluateOnNewDocument', { source: WEBGPU_UNCAPTURED_ERROR_INIT_SCRIPT })
     if (profile.ua) {
       await page.send('Emulation.setUserAgentOverride', {
         userAgent: profile.ua,
@@ -510,10 +512,11 @@ async function measure5v5Run(url, profile, { label, chromeBin, cdpUrl = '', allo
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'KeyW', key: 'w', windowsVirtualKeyCode: 87, nativeVirtualKeyCode: 87 })
     await sleep(300)
 
-    const { rep, eng, liveHeapMb } = await page.evalJson(`(() => ({
+    const { rep, eng, liveHeapMb, gpuHealth } = await page.evalJson(`(() => ({
       rep: window.__arenaMetrics?.report?.() || {},
       eng: window.__arenaEngine || null,
       liveHeapMb: performance?.memory?.usedJSHeapSize ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null,
+      gpuHealth: ${READ_GPU_HEALTH_EXPR},
     }))()`)
 
     // Trigger GC strictly AFTER timed window completes to measure retained JS heap.
@@ -562,6 +565,9 @@ async function measure5v5Run(url, profile, { label, chromeBin, cdpUrl = '', allo
       hitches50: rep?.hitches50 ?? 0,
       freezes120: rep?.freezes120 ?? 0,
       gpuDriverStalls50: truthful.gpuDriverStalls50,
+      webgpuUncapturedErrors: gpuHealth?.uncapturedCount ?? 0,
+      zeroSizeBuffers: gpuHealth?.zeroSizeBuffers ?? 0,
+      deviceLost: gpuHealth?.deviceLost ?? null,
       jsP95Ms: rep?.js?.p95 ?? null,
       simP95Ms: rep?.phases?.sim?.p95 ?? null,
       renderP95Ms: rep?.phases?.render?.p95 ?? null,
@@ -657,7 +663,7 @@ async function measure5v5WebKitRun(url, profile, { label, webkitBrowser, allowSo
     await page.keyboard.up('KeyW')
     await sleep(300)
 
-    const { rep, eng } = await page.evaluate(() => ({
+    const { rep, eng, gpuHealth } = await page.evaluate((readExpr) => ({
       rep: window.__arenaMetrics?.report?.() || {},
       eng: window.__arenaEngine ? {
         backend: window.__arenaEngine.backend,
@@ -668,7 +674,8 @@ async function measure5v5WebKitRun(url, profile, { label, webkitBrowser, allowSo
         autoFit: window.__arenaEngine.autoFit,
         gpuDriverStalls50: window.__arenaEngine.gpuDriverStalls50,
       } : null,
-    }))
+      gpuHealth: (0, eval)(readExpr),
+    }), READ_GPU_HEALTH_EXPR)
     const truthful = extractTruthfulFrameMetrics(rep, eng)
     const vramInfo = extractTruthfulVram(eng, rep)
     return {
@@ -703,6 +710,9 @@ async function measure5v5WebKitRun(url, profile, { label, webkitBrowser, allowSo
       hitches50: rep?.hitches50 ?? 0,
       freezes120: rep?.freezes120 ?? 0,
       gpuDriverStalls50: truthful.gpuDriverStalls50,
+      webgpuUncapturedErrors: gpuHealth?.uncapturedCount ?? 0,
+      zeroSizeBuffers: gpuHealth?.zeroSizeBuffers ?? 0,
+      deviceLost: gpuHealth?.deviceLost ?? null,
       jsP95Ms: rep?.js?.p95 ?? null,
       simP95Ms: rep?.phases?.sim?.p95 ?? null,
       renderP95Ms: rep?.phases?.render?.p95 ?? null,
@@ -845,7 +855,15 @@ async function main() {
         }
       }
       const elapsedMs = performance.now() - startedAll
-      appendPerfSample('bench5v5CachedProd', elapsedMs, { profiles: resolvedProfiles.length, prodCacheHits, prodRev })
+      const gpuErrors = []
+      for (const [k, r] of Object.entries(results)) {
+        const pv = r?.preview
+        if (!pv) continue
+        if ((pv.webgpuUncapturedErrors ?? 0) > 0) gpuErrors.push(`${k}: ${pv.webgpuUncapturedErrors} WebGPU uncaptured error(s)`)
+        if ((pv.zeroSizeBuffers ?? 0) > 0) gpuErrors.push(`${k}: ${pv.zeroSizeBuffers} zero-size GPUBuffer(s)`)
+        if (pv.deviceLost) gpuErrors.push(`${k}: WebGPU device lost (${pv.deviceLost})`)
+      }
+      appendPerfSample('bench5v5CachedProd', elapsedMs, { profiles: resolvedProfiles.length, prodCacheHits, prodRev, gpuErrors: gpuErrors.length })
       console.log(JSON.stringify({
         timestamp: new Date().toISOString(),
         elapsedSec: +(elapsedMs / 1000).toFixed(1),
@@ -855,8 +873,11 @@ async function main() {
         power,
         prodUrl: args.prod,
         previewUrl,
+        passed: gpuErrors.length === 0,
+        gpuErrors,
         profiles: results,
       }, null, 2))
+      if (gpuErrors.length > 0) process.exitCode = 1
     } finally {
       if (server) await server.close()
     }

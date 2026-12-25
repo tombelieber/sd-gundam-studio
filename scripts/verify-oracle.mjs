@@ -77,6 +77,15 @@ const WEBGPU_ERROR_HOOK_SCRIPT = `(() => {
   const errs = [];
   window.__oracleGpuErrors = errs;
   try {
+    if (typeof GPUDevice !== 'undefined' && GPUDevice.prototype && GPUDevice.prototype.createBuffer) {
+      const origCreateBuffer = GPUDevice.prototype.createBuffer;
+      GPUDevice.prototype.createBuffer = function (desc) {
+        if (!(desc && desc.size > 0)) {
+          errs.push({ type: 'ZeroSizeGPUBuffer', message: 'GPUBuffer created with size 0', ts: performance.now() });
+        }
+        return origCreateBuffer.call(this, desc);
+      };
+    }
     if (navigator.gpu && typeof GPUAdapter !== 'undefined' && GPUAdapter.prototype && GPUAdapter.prototype.requestDevice) {
       const orig = GPUAdapter.prototype.requestDevice;
       GPUAdapter.prototype.requestDevice = async function (...args) {

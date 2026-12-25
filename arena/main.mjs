@@ -84,11 +84,28 @@ let clientEnv=null
 let autoFitProfile=null
 let measuredHz=0
 let runtimeFallbackReason=''
+let pendingGpuAlert=false
 const errorState={errCount:0,lastErr:''}
 function recordRuntimeError(err){
   errorState.errCount=Math.min(10000,errorState.errCount+1)
   const raw=typeof err==='string'?err:(err?.message||err?.reason?.message||err?.reason||'error')
   errorState.lastErr=sanitizeErrToken(raw,120)
+}
+function handleGpuError(ev){
+  recordRuntimeError(ev?.message||ev?.kind||'webgpu_error')
+  if(ev?.kind==='device-lost'){
+    runtimeFallbackReason='webgpu_device_lost'
+    profiler.noteContextLost()
+    telemetry.flush('contextlost')
+    return
+  }
+  if(!runtimeFallbackReason){
+    runtimeFallbackReason=ev?.kind==='zero-byte-buffer'?'webgpu_zero_buffer':'webgpu_validation_error'
+  }
+  const count=(ev?.uncapturedErrors||0)+(ev?.zeroSizeBufferAttempts||0)
+  if(count<=1||!pendingGpuAlert){
+    telemetry.flush('freeze-alert').then(sent=>{if(!sent)pendingGpuAlert=true}).catch(()=>{pendingGpuAlert=true})
+  }
 }
 addEventListener('error',e=>recordRuntimeError(e?.error||e?.message||'error'))
 addEventListener('unhandledrejection',e=>recordRuntimeError(e?.reason||'unhandledrejection'))
@@ -2285,6 +2302,10 @@ function frame(now){
       profiler.resetGap()
     }else if(profile){
       profiler.endFrame(performance.now(),game.renderer.info,pilot(),game.pendingUploads?.())
+      if(pendingGpuAlert&&profiler.report().frames>=12){
+        pendingGpuAlert=false
+        telemetry.flush('freeze-alert')
+      }
       if(!isReplay)telemetry.tick(dt,true)
     }
   }
@@ -2531,6 +2552,7 @@ async function init(){
     enginePreference:autoFitProfile.engine,
     autoFit:autoFitProfile,
     onError:recordRuntimeError,
+    onGpuError:handleGpuError,
     search:location.search,
     coarseMobile,
     pilotTouch:document.documentElement.classList.contains('pilot-touch')

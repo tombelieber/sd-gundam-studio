@@ -500,3 +500,35 @@ test('frameProfiler preserves exact ivWorst event/cause on ascending spikes (158
   assert.ok(rep120.paced120Pct >= 89 && rep120.paced120Pct <= 91, `expected ~90% paced120Pct, got ${rep120.paced120Pct}`)
   p.dispose()
 })
+
+test('frameProfiler attributes an in-frame JS spike to the stalling frame instead of phantom driver-frame-drop next frame', () => {
+  let now = 100
+  const host = { performance: { now: () => now } }
+  const p = createFrameProfiler({ storage: memoryStorage(), host, wallClock: () => 1700000020000 })
+  p.startSession(6, 1)
+
+  // Frame 1: 10ms baseline (start 100, end 102)
+  p.beginFrame(100, 6, 1)
+  now = 102
+  p.endFrame(now)
+
+  // Frame 2: starts 8ms later (108, gap 6ms), stalls 32ms inside world phase (end 140)
+  now = 108
+  p.beginFrame(now, 6, 1)
+  now = 138; p.markPhase(1, now)
+  now = 140; p.markPhase(3, now)
+  p.endFrame(now)
+
+  // Frame 3: starts 3ms after Frame 2 ended (143), smooth 3ms JS (end 146)
+  now = 143
+  p.beginFrame(now, 6, 1)
+  now = 146
+  p.endFrame(now)
+
+  const rep = p.report()
+  assert.equal(rep.hitches33, 1, 'exactly one hitch for the stalled frame, zero phantom next-frame drop')
+  assert.equal(rep.worst.length, 1)
+  assert.equal(rep.worst[0].cause, 'world-cpu')
+  assert.equal(rep.worst[0].totalMs, 38)
+  p.dispose()
+})

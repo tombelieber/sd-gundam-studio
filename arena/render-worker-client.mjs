@@ -226,10 +226,15 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     computeCapacity: 0,
     combatReady: false,
     ios120Active: false,
+    gpuErrors: 0,
+    zeroSizeBuffers: 0,
+    gpuDeviceLost: '',
+    lastGpuError: '',
   }
   let autoFitMeta = options.autoFit || null
   let gpuHudOverride = null
   const onError = typeof options.onError === 'function' ? options.onError : null
+  const onGpuError = typeof options.onGpuError === 'function' ? options.onGpuError : null
   let workerFrameListener = typeof options.onWorkerFrame === 'function' ? options.onWorkerFrame : null
   const nowMs = typeof options.now === 'function'
     ? options.now
@@ -321,6 +326,10 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     get workerP95Ms() { return telState.workerP95Ms },
     get workerMaxMs() { return telState.workerMaxMs },
     get gpuDriverStalls50() { return telState.gpuDriverStalls50 },
+    get gpuErrors() { return workerMeta.gpuErrors || 0 },
+    get zeroSizeBuffers() { return workerMeta.zeroSizeBuffers || 0 },
+    get gpuDeviceLost() { return workerMeta.gpuDeviceLost || '' },
+    get lastGpuError() { return workerMeta.lastGpuError || '' },
   }
   let ios120ActiveFn = null
   let pendingHudMeta = null
@@ -382,7 +391,19 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     if (rendererMirror.info.programs.length !== telState.programs) {
       rendererMirror.info.programs.length = telState.programs
     }
-    if (meta) workerMeta = { ...workerMeta, ...meta, offscreenWorker: true }
+    if (meta) {
+      const prevErrs = workerMeta.gpuErrors || 0
+      const prevZero = workerMeta.zeroSizeBuffers || 0
+      const prevLost = workerMeta.gpuDeviceLost || ''
+      workerMeta = { ...workerMeta, ...meta, offscreenWorker: true }
+      const nextErrs = workerMeta.gpuErrors || 0
+      const nextZero = workerMeta.zeroSizeBuffers || 0
+      const nextLost = workerMeta.gpuDeviceLost || ''
+      if (nextErrs > prevErrs || nextZero > prevZero || (!prevLost && nextLost)) {
+        const msg = workerMeta.lastGpuError || nextLost || 'WebGPU worker error'
+        onError?.(new Error(msg))
+      }
+    }
     if (workerFrame && typeof workerFrame === 'object') {
       if (Number.isFinite(workerFrame.fps)) telState.workerFps = workerFrame.fps
       if (Number.isFinite(workerFrame.p95Ms)) telState.workerP95Ms = workerFrame.p95Ms
@@ -487,6 +508,19 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
         break
       }
       case MSG.ERROR:
+        if (msg.code === 'WEBGPU_ERROR' && msg.gpuError) {
+          const ge = msg.gpuError
+          workerMeta = {
+            ...workerMeta,
+            gpuErrors: Math.max(workerMeta.gpuErrors || 0, ge.uncapturedErrors || 0),
+            zeroSizeBuffers: Math.max(workerMeta.zeroSizeBuffers || 0, ge.zeroSizeBufferAttempts || 0),
+            gpuDeviceLost: ge.deviceLost || workerMeta.gpuDeviceLost || '',
+            lastGpuError: ge.message || workerMeta.lastGpuError || '',
+          }
+          onGpuError?.(ge)
+          if (!onGpuError) onError?.(msg.message || 'WebGPU worker error')
+          break
+        }
         clearTimeout(bootTimer)
         bootTimer = null
         if (!ready) {

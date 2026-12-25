@@ -614,7 +614,13 @@ export function createFrameProfiler({ storage = null, host = globalThis, wallClo
     const t = Number.isFinite(endNow) ? endNow : perfNow()
     const jsMs = Math.max(0, t - frameStart)
     prevEnd = t
-    const totalMs = curTotalMs > 0 ? curTotalMs : jsMs
+    let totalMs = curTotalMs > 0 ? curTotalMs : jsMs
+    if (!offscreenWorkerMode && curTotalMs > 0 && jsMs > curTotalMs) {
+      const effectiveTotal = curGapMs + jsMs
+      const credit = effectiveTotal - curTotalMs
+      totalMs = effectiveTotal
+      prevStart += credit
+    }
 
     if (offscreenWorkerMode) {
       // Offscreen Worker owns presented render frame intervals; keep Main-Thread rAF

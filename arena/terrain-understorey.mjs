@@ -93,6 +93,89 @@ export function understorey(breeze, sunlight) {
   let raised = false
   const pool = []
   const candidates = []
+  let touchPosCap = 4096
+  let touchPosDst = new Int32Array(touchPosCap)
+  let touchPosSrc = new Int32Array(touchPosCap)
+  let touchPosCount = 0
+  let touchColCap = 1024
+  let touchColDst = new Int32Array(touchColCap)
+  let touchColSrc = new Int32Array(touchColCap)
+  let touchColCount = 0
+  const lastDirtyBounds = { minPos: Infinity, maxPos: -1, minCol: Infinity, maxCol: -1 }
+  const restoredBounds = { minPos: Infinity, maxPos: -1, minCol: Infinity, maxCol: -1 }
+
+  const recordPosTouch = (p, s) => {
+    if (touchPosCount >= touchPosCap) {
+      touchPosCap *= 2
+      const nextDst = new Int32Array(touchPosCap)
+      const nextSrc = new Int32Array(touchPosCap)
+      nextDst.set(touchPosDst)
+      nextSrc.set(touchPosSrc)
+      touchPosDst = nextDst
+      touchPosSrc = nextSrc
+    }
+    touchPosDst[touchPosCount] = p
+    touchPosSrc[touchPosCount] = s
+    touchPosCount++
+    if (p < lastDirtyBounds.minPos) lastDirtyBounds.minPos = p
+    if (p > lastDirtyBounds.maxPos) lastDirtyBounds.maxPos = p
+  }
+
+  const recordColTouch = (p, s) => {
+    if (touchColCount >= touchColCap) {
+      touchColCap *= 2
+      const nextDst = new Int32Array(touchColCap)
+      const nextSrc = new Int32Array(touchColCap)
+      nextDst.set(touchColDst)
+      nextSrc.set(touchColSrc)
+      touchColDst = nextDst
+      touchColSrc = nextSrc
+    }
+    touchColDst[touchColCount] = p
+    touchColSrc[touchColCount] = s
+    touchColCount++
+    if (p < lastDirtyBounds.minCol) lastDirtyBounds.minCol = p
+    if (p > lastDirtyBounds.maxCol) lastDirtyBounds.maxCol = p
+  }
+
+  const resetTouches = () => {
+    touchPosCount = 0
+    touchColCount = 0
+    lastDirtyBounds.minPos = Infinity
+    lastDirtyBounds.maxPos = -1
+    lastDirtyBounds.minCol = Infinity
+    lastDirtyBounds.maxCol = -1
+  }
+
+  const restoreTouches = (posArr, posSrc, colArr, colSrc) => {
+    let minPos = Infinity, maxPos = -1, minCol = Infinity, maxCol = -1
+    for (let i = 0; i < touchPosCount; i++) {
+      const p = touchPosDst[i], s = touchPosSrc[i]
+      const p4 = p * 4, s4 = s * 4
+      posArr[p4] = posSrc[s4]
+      posArr[p4 + 1] = posSrc[s4 + 1]
+      posArr[p4 + 2] = posSrc[s4 + 2]
+      posArr[p4 + 3] = posSrc[s4 + 3]
+      if (p < minPos) minPos = p
+      if (p > maxPos) maxPos = p
+    }
+    for (let i = 0; i < touchColCount; i++) {
+      const p = touchColDst[i], s = touchColSrc[i]
+      const p3 = p * 3, s3 = s * 3
+      colArr[p3] = colSrc[s3]
+      colArr[p3 + 1] = colSrc[s3 + 1]
+      colArr[p3 + 2] = colSrc[s3 + 2]
+      if (p < minCol) minCol = p
+      if (p > maxCol) maxCol = p
+    }
+    touchPosCount = 0
+    touchColCount = 0
+    restoredBounds.minPos = minPos
+    restoredBounds.maxPos = maxPos
+    restoredBounds.minCol = minCol
+    restoredBounds.maxCol = maxCol
+    return restoredBounds
+  }
 
   const hide = () => {
     trunks.count = 0
@@ -111,6 +194,10 @@ export function understorey(breeze, sunlight) {
 
   const update = (layout, patches, camera, quality, n) => {
     eye.copy(camera.position)
+    lastDirtyBounds.minPos = Infinity
+    lastDirtyBounds.maxPos = -1
+    lastDirtyBounds.minCol = Infinity
+    lastDirtyBounds.maxCol = -1
 
     const posSrc = layout[0].src
     const posArr = layout[0].attr.array
@@ -156,12 +243,14 @@ export function understorey(breeze, sunlight) {
         if (railTile && atPlantation(x,z,posSrc[s4 + 3])) {
           y -= terrainHeight(x,z)
           const place=plantationShoulder(x)
+          recordPosTouch(p, s)
           x=posArr[p*4]=place[0]
           z=posArr[p*4+2]=place[1]
           y += terrainHeight(x,z)
         }
         if (railTile && nearCableRail(x, z, posSrc[s4 + 3])) {
-          // The compacted crown buffer is rebuilt from the unchanged forest seed for each view.
+          // The compacted crown buffer is restored per touch record or full rebuild.
+          recordPosTouch(p, s)
           posArr[p * 4 + 3] = 0
           continue
         }
@@ -169,11 +258,13 @@ export function understorey(breeze, sunlight) {
         if ((peakTile && x > -360 && x < -320 && z > 424 && z < 476) ||
             (railTile && x > -312 && x < -296 && z > 444 && z < 456)) {
           y += junctionGrade(x, z) - terrainHeight(x, z)
+          recordPosTouch(p, s)
           posArr[p * 4 + 1] = y
         }
 
         if (austinTile && x > -430 && x < -400 && z > 400 && z < 428) {
           y += Math.max(0, austinGrade(x, z) - terrainHeight(x, z))
+          recordPosTouch(p, s)
           posArr[p * 4 + 1] = y
         }
         if (nearTile) {
@@ -319,9 +410,11 @@ export function understorey(breeze, sunlight) {
 
             if (lod > 0) {
               const shrink = 0.34 + 0.12 * (0.5 + 0.5 * h3)
+              recordPosTouch(p, s)
               posArr[p * 4 + 3] = r * (1 - shrink * lod)
               const dark = 1 - 0.31 * lod
               const p3 = p * 3
+              recordColTouch(p, s)
               colArr[p3] = cr * dark
               colArr[p3 + 1] = cg * dark
               colArr[p3 + 2] = cb * dark
@@ -382,5 +475,5 @@ export function understorey(breeze, sunlight) {
     return out
   }
 
-  return { mesh, eye, update, surveyPeak }
+  return { mesh, eye, update, surveyPeak, resetTouches, restoreTouches, lastDirtyBounds }
 }

@@ -738,3 +738,72 @@ test('mobile Peak route replays the v1.32 freeze trajectory into District 17 wit
   assert.ok(maxStep < 18, `per-tick step ${maxStep.toFixed(1)}m exceeds replay interpolation cap`)
   assert.ok(nearFreeze < 2, 'route must hover over the exact prod freeze point')
 })
+
+test('evaluateBudgets fails closed on WebGPU uncaptured errors, 0B buffers, device loss, black or frozen swapchain', () => {
+  const clone = () => JSON.parse(JSON.stringify(GOOD_METRICS))
+
+  const withErr = clone()
+  withErr.mobilePeakRoute.webgpuUncapturedErrors = 1
+  assert.ok(evaluateBudgets(BUDGETS, withErr, []).failures.some(f => f.metric === 'webgpuUncapturedErrors'))
+
+  const withZero = clone()
+  withZero.mobileIosSafariDrill.zeroSizeBuffers = 175
+  assert.ok(evaluateBudgets(BUDGETS, withZero, []).failures.some(f => f.metric === 'zeroSizeBuffers'))
+
+  const withLost = clone()
+  withLost.desktop1440pDrill.deviceLost = 'unknown: gpu reset'
+  assert.ok(evaluateBudgets(BUDGETS, withLost, []).failures.some(f => f.metric === 'deviceLost'))
+
+  const withBlack = clone()
+  withBlack.mobilePeakRoute.canvasBlack = true
+  withBlack.mobilePeakRoute.swapchainLuma = 0.2
+  assert.ok(evaluateBudgets(BUDGETS, withBlack, []).failures.some(f => f.metric === 'canvasBlack'))
+
+  const withFrozen = clone()
+  withFrozen.desktopRoute.canvasFrozen = true
+  withFrozen.desktopRoute.swapchainDelta = 0
+  assert.ok(evaluateBudgets(BUDGETS, withFrozen, []).failures.some(f => f.metric === 'canvasFrozen'))
+})
+
+test('compareSwapchainPngs distinguishes live animated frames from black or frozen frames', async () => {
+  const zlib = await import('node:zlib')
+  const { compareSwapchainPngs } = await import('./perf-gate.mjs')
+  const crc32 = buf => {
+    let c = ~0
+    for (let i = 0; i < buf.length; i++) {
+      c ^= buf[i]
+      for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1))
+    }
+    return (~c) >>> 0
+  }
+  const chunk = (type, data) => {
+    const t = Buffer.from(type, 'ascii')
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length, 0)
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([t, data])), 0)
+    return Buffer.concat([len, t, data, crc])
+  }
+  const makePng = (r, g, b) => {
+    const w = 16, h = 16
+    const ihdr = Buffer.alloc(13)
+    ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 6
+    const raw = Buffer.alloc(h * (1 + w * 4))
+    for (let y = 0; y < h; y++) {
+      const row = y * (1 + w * 4)
+      raw[row] = 0
+      for (let x = 0; x < w; x++) {
+        const o = row + 1 + x * 4
+        raw[o] = r; raw[o + 1] = g; raw[o + 2] = b; raw[o + 3] = 255
+      }
+    }
+    return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
+  }
+  const black = makePng(0, 0, 0)
+  const litA = makePng(40, 80, 120)
+  const litB = makePng(120, 140, 160)
+  assert.equal(compareSwapchainPngs(black, black).canvasBlack, true)
+  assert.equal(compareSwapchainPngs(black, black).canvasFrozen, true)
+  assert.equal(compareSwapchainPngs(litA, litA).canvasBlack, false)
+  assert.equal(compareSwapchainPngs(litA, litA).canvasFrozen, true)
+  assert.equal(compareSwapchainPngs(litA, litB).canvasBlack, false)
+  assert.equal(compareSwapchainPngs(litA, litB).canvasFrozen, false)
+})

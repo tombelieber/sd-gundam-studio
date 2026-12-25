@@ -502,7 +502,8 @@ export function districtWeather(shared, options = null) {
       const surfCls = TSL.attribute('surfaceClass', 'float')
       const vPoint = TSL.modelWorldMatrix.mul(TSL.vec4(TSL.positionGeometry, 1)).xyz.toVarying('vSlPoint')
       const vSurvey = TSL.vec3(TSL.mod(expSeed, 256).div(255), TSL.floor(expSeed.div(256)).div(255), surfCls).toVarying('vSlFace')
-      const vNrm = TSL.normalize(TSL.modelWorldMatrix.mul(TSL.vec4(TSL.normalGeometry, 0)).xyz).toVarying('vSlNrm')
+      const rawSlNrm = TSL.modelWorldMatrix.mul(TSL.vec4(TSL.normalGeometry, 0)).xyz
+      const vNrm = rawSlNrm.div(TSL.max(TSL.length(rawSlNrm), 1e-4)).toVarying('vSlNrm')
       const LOT_SPAN_X = 2048 * 0.625, LOT_SPAN_Z = 1536 * 0.625
       const SOURCE_VIEWS = [
         [6, 80.5], [8, 81.5], [9, 82.5], [10, 83.5], [11, 84.5],

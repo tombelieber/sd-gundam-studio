@@ -212,7 +212,7 @@ export function canopyMesh(crowns,colors,shade,map,sunlight) {
   mesh.frustumCulled=false
   mesh.userData.noReflection=true
   const clip=new T.Matrix4(), frustum=new T.Frustum()
-  let quality=2, dirty=true
+  let quality=2, dirty=true, baseN=0, prevOut=0
   function setQuality(q) {
     quality=q
     dirty=true
@@ -245,41 +245,75 @@ export function canopyMesh(crowns,colors,shade,map,sunlight) {
         if(visible!==tile.visible) {tile.visible=visible; dirty=true}
       }
       if(!dirty && detail.eye.distanceToSquared(camPos)<36) return
+      const fullRebuild=dirty
       dirty=false
-      let n=0
-      for(let i=0;i<patchList.length;i++) {
-        const tile=patchList[i]
-        const vis=tile.visible
-        if(!vis) continue
-        const from=tile.from
-        let s4=from*4, d4=n*4
-        let s3=from*3, d3=n*3
-        let s2=from*2, d2=n*2
-        for(let k=0;k<vis;k++) {
-          posArr[d4++]=posSrc[s4++]
-          posArr[d4++]=posSrc[s4++]
-          posArr[d4++]=posSrc[s4++]
-          posArr[d4++]=posSrc[s4++]
-          colArr[d3++]=colSrc[s3++]
-          colArr[d3++]=colSrc[s3++]
-          colArr[d3++]=colSrc[s3++]
-          shdArr[d2++]=shdSrc[s2++]
-          shdArr[d2++]=shdSrc[s2++]
+      if(fullRebuild) {
+        let n=0
+        for(let i=0;i<patchList.length;i++) {
+          const tile=patchList[i]
+          const vis=tile.visible
+          if(!vis) continue
+          const from=tile.from
+          let s4=from*4, d4=n*4
+          let s3=from*3, d3=n*3
+          let s2=from*2, d2=n*2
+          for(let k=0;k<vis;k++) {
+            posArr[d4++]=posSrc[s4++]
+            posArr[d4++]=posSrc[s4++]
+            posArr[d4++]=posSrc[s4++]
+            posArr[d4++]=posSrc[s4++]
+            colArr[d3++]=colSrc[s3++]
+            colArr[d3++]=colSrc[s3++]
+            colArr[d3++]=colSrc[s3++]
+            shdArr[d2++]=shdSrc[s2++]
+            shdArr[d2++]=shdSrc[s2++]
+          }
+          n+=vis
         }
-        n+=vis
+        baseN=n
+        detail.resetTouches()
+        const out=detail.update(layout,patchList,camera,quality,baseN)
+        prevOut=out
+        posAttr.clearUpdateRanges()
+        posAttr.addUpdateRange(0,out*4)
+        posAttr.needsUpdate=out>0
+        colAttr.clearUpdateRanges()
+        colAttr.addUpdateRange(0,out*3)
+        colAttr.needsUpdate=out>0
+        shdAttr.clearUpdateRanges()
+        shdAttr.addUpdateRange(0,out*2)
+        shdAttr.needsUpdate=out>0
+        g.instanceCount=out
+        mesh.visible=out>0
+        return
       }
-      n=detail.update(layout,patchList,camera,quality,n)
+      const prev=detail.restoreTouches(posArr,posSrc,colArr,colSrc)
+      const out=detail.update(layout,patchList,camera,quality,baseN)
+      const cur=detail.lastDirtyBounds
+      const tailMax=prevOut>out?prevOut:out
+      const hasTail=tailMax>baseN
+      const minPos=Math.min(prev.minPos,cur.minPos,hasTail?baseN:Infinity)
+      const maxPos=Math.max(prev.maxPos,cur.maxPos,hasTail?tailMax-1:-1)
       posAttr.clearUpdateRanges()
-      posAttr.addUpdateRange(0,n*4)
-      posAttr.needsUpdate=n>0
+      if(maxPos>=minPos && out>0) {
+        posAttr.addUpdateRange(minPos*4,(maxPos-minPos+1)*4)
+        posAttr.needsUpdate=true
+      }
+      const minCol=Math.min(prev.minCol,cur.minCol,hasTail?baseN:Infinity)
+      const maxCol=Math.max(prev.maxCol,cur.maxCol,hasTail?tailMax-1:-1)
       colAttr.clearUpdateRanges()
-      colAttr.addUpdateRange(0,n*3)
-      colAttr.needsUpdate=n>0
+      if(maxCol>=minCol && out>0) {
+        colAttr.addUpdateRange(minCol*3,(maxCol-minCol+1)*3)
+        colAttr.needsUpdate=true
+      }
       shdAttr.clearUpdateRanges()
-      shdAttr.addUpdateRange(0,n*2)
-      shdAttr.needsUpdate=n>0
-      g.instanceCount=n
-      mesh.visible=n>0
+      if(hasTail && out>0) {
+        shdAttr.addUpdateRange(baseN*2,(tailMax-baseN)*2)
+        shdAttr.needsUpdate=true
+      }
+      prevOut=out
+      g.instanceCount=out
+      mesh.visible=out>0
     }
   }
 }
