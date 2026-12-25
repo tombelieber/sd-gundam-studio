@@ -26,8 +26,8 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-26-four-suits-combat-motion-v137',
-    version: 'v1.37',
+    id: '2026-12-26-extreme-engine-killcam-pro-ai-v138',
+    version: 'v1.38',
     date: '2026-12-26',
     category: 'combat',
     featured: true,
@@ -39,6 +39,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: '8s 3D Kill-Cam Share & MP4 Export, Smarter AI Pilots, Destructible Towers & Next-Gen Audio',
+      'zh-HK': '8 秒 3D 精彩重播與 MP4 匯出・進階戰術 AI・大樓倒塌與峽谷迴音全面升級',
+      'zh-TW': '8 秒 3D 精彩重播與 MP4 匯出・進階戰術 AI・大樓倒塌與峽谷迴音全面升級',
+      'zh-CN': '8 秒 3D 精彩重播与 MP4 导出・进阶战术 AI・大楼倒塌与峡谷回音全面升级',
+      ja: '8秒3Dキルカム共有・MP4書き出し・強化AIパイロット・ビル倒壊と都市音響刷新',
+      ko: '8초 3D 킬캠 공유·MP4 내보내기 · 강화 AI · 빌딩 붕괴 및 도시 음향 업그레이드',
+      th: 'แชร์คิลแคม 3D 8 วินาทีและส่งออก MP4 · AI เชิงกลยุทธ์ใหม่ · ตึกถล่มและระบบเสียงเมือง'
+    },
+    summary: {
+      en: 'Relive and share your sharpest 8-second highlights with one-tap 3D Kill-Cam links and 60fps MP4 export directly from your browser. Rival pilots now fight with sharper timing and target weak points, while skyscrapers collapse from damaged pillars with shockwave harbour ripples, explosion bounce lighting and urban canyon acoustics.',
+      'zh-HK': '今次更新加入一鍵 8 秒 3D 精彩重播分享連結同瀏覽器直接匯出 60fps MP4 短片。進階 AI 機師識得把握精準擋格時機、集中拆毀武器臂同背包、切斷天台敵機腳下嘅承重柱同閃避倒塌大樓；同時大樓倒塌、維港衝擊波浪、爆炸反光同高樓峽谷迴音全面實裝。',
+      'zh-TW': '本次更新加入一鍵 8 秒 3D 精彩重播分享連結與瀏覽器直接匯出 60fps MP4 短片。進階 AI 駕駛員懂得把握精準格擋時機、集中破壞武器臂與背包、切斷屋頂敵機腳下的承重柱並閃避倒塌大樓；同時大樓倒塌、維港衝擊波浪、爆炸反光與高樓峽谷迴音全面實裝。',
+      'zh-CN': '本次更新加入一键 8 秒 3D 精彩重播分享链接与浏览器直接导出 60fps MP4 短片。进阶 AI 驾驶员懂得把握精准格挡时机、集中破坏武器臂与背包、切断屋顶敌机脚下的承重柱并闪避倒塌大楼；同时大楼倒塌、维港冲击波浪、爆炸反光与高楼峡谷回音全面实装。',
+      ja: '最高の8秒間をワンタップの3Dキルカム共有リンクや60fps MP4動画としてブラウザから直接書き出せます。強化AIは的確なガードや武装・バックパック部位の集中攻撃、屋上の敵の支柱破壊や倒壊回避まで実行。さらにビル倒壊・湾の衝撃波・爆発照り返し・都市峡谷の反響音を搭載しました。',
+      ko: '가장 멋진 8초 하이라이트를 원탭 3D 킬캠 링크와 브라우저 60fps MP4 영상으로 바로 공유하고 저장할 수 있습니다. 강화된 AI는 정밀 가드, 무장·백팩 부위 집중 공략, 옥상 적의 하중 기둥 절단 및 붕괴 회피를 수행하며, 빌딩 붕괴·항구 충격파·폭발 반사광·도심 협곡 반향음이 추가되었습니다.',
+      th: 'แชร์ช็อตเด็ด 8 วินาทีได้ทันทีด้วยลิงก์คิลแคม 3D และส่งออกวิดีโอ MP4 60fps จากเบราว์เซอร์โดยตรง AI รุ่นใหม่รู้จักจับจังหวะป้องกัน เล็งทำลายแขนอาวุธและแบ็คแพ็ค ตัดเสารับน้ำหนักใต้ศัตรูบนดาดฟ้า และหลบตึกถล่ม พร้อมคลื่นกระแทกในอ่าว แสงสะท้อนแรงระเบิด และเสียงสะท้อนระหว่างตึก'
+    },
+    highlights: {
+      en: [
+        'Instant 8s 3D Kill-Cam & MP4 Export: auto-captures just-guard parries, weapon breaks, multi-kills and falling-tower eliminations as a tap-to-copy 3D free-orbit link or smooth 60fps MP4 clip.',
+        'Smarter Tactical AI & 5-Part Combat: rival pilots now time shield parries, focus damaged weapon arms and backpacks to disarm opponents, dash-cancel between exchanges, slice weakened rooftop pillars and boost clear of collapsing towers.',
+        'Living City Destruction & Canyon Acoustics: skyscrapers tilt and fall from damaged base pillars with dynamic explosion bounce light, Victoria Harbour shockwave ripples and echoing urban acoustics.'
+      ],
+      'zh-HK': [
+        '8 秒 3D 精彩重播與 MP4 匯出：自動捕捉精準擋格、拆部位、連殺同大樓壓殺鏡頭，支援一鍵複製自由鏡頭連結或直接輸出 60fps MP4 影片。',
+        '進階戰術 AI 與五部位破壞：敵機識得抓取擋格反擊窗口、瞄準受損武器臂與背包令對手失能、衝刺取消拉開距離、切柱拆樓同閃避倒塌。',
+        '動態城市破壞與峽谷迴音：大樓按真實受損支柱傾斜倒塌，配合爆炸動態環境反光、維港水面衝擊波浪同高樓之間嘅立體迴音。'
+      ],
+      'zh-TW': [
+        '8 秒 3D 精彩重播與 MP4 匯出：自動捕捉精準格擋、部位破壞、連殺與大樓壓殺鏡頭，支援一鍵複製自由鏡頭連結或直接輸出 60fps MP4 影片。',
+        '進階戰術 AI 與五部位破壞：敵機懂得抓取格擋反擊窗口、瞄準受損武器臂與背包令對手失能、衝刺取消拉開距離、切柱拆樓並閃避倒塌。',
+        '動態城市破壞與峽谷迴音：大樓按真實受損支柱傾斜倒塌，搭配爆炸動態環境反光、維港水面衝擊波浪與高樓之間的立體迴音。'
+      ],
+      'zh-CN': [
+        '8 秒 3D 精彩重播与 MP4 导出：自动捕捉精准格挡、部位破坏、连杀与大楼压杀镜头，支持一键复制自由镜头链接或直接输出 60fps MP4 影片。',
+        '进阶战术 AI 与五部位破坏：敌机懂得抓取格挡反击窗口、瞄准受损武器臂与背包令对手失能、冲刺取消拉开距离、切柱拆楼并闪避倒塌。',
+        '动态城市破坏与峡谷回音：大楼按真实受损支柱倾斜倒塌，搭配爆炸动态环境反光、维港水面冲击波浪与高楼之间的立体回音。'
+      ],
+      ja: [
+        '8秒3Dキルカム＆MP4出力：ジャストガード、部位破壊、連続撃破、倒壊撃破を自動選出し、自由視点リンク共有や60fps MP4保存に対応。',
+        '強化AIと5部位破壊：的確な防御タイミング、損傷した腕部やバックパックへの集中攻撃、ダッシュキャンセル、屋上敵の支柱破壊、倒壊回避を実装。',
+        '動的ビル倒壊と都市反響音：損傷支柱に応じた傾斜倒壊、爆発の環境照り返し、港の衝撃波、高層ビル街の反響音を強化しました。'
+      ],
+      ko: [
+        '8초 3D 킬캠 및 MP4 출력: 정밀 가드, 부위 파괴, 연속 처치, 붕괴 처치를 자동 선별해 자유 시점 공유 링크와 60fps MP4 저장을 지원합니다.',
+        '강화 AI 및 5부위 파괴: 정밀 방어 타이밍, 손상된 팔·백팩 집중 공략, 대시 캔슬, 옥상 적 기둥 절단 및 붕괴 회피 기능을 구현했습니다.',
+        '역동적 빌딩 붕괴와 도시 음향: 손상된 기둥 방향의 기울어짐 붕괴, 폭발 반사광, 항구 충격파, 도심 빌딩 협곡 반향음을 적용했습니다.'
+      ],
+      th: [
+        'คิลแคม 3D 8 วินาทีและส่งออก MP4: จับจังหวะป้องกันสมบูรณ์แบบ การทำลายชิ้นส่วน คิลต่อเนื่อง และตึกถล่มทับ พร้อมลิงก์กล้องอิสระและไฟล์ MP4 60fps',
+        'AI เชิงกลยุทธ์และระบบทำลาย 5 ส่วน: จับจังหวะป้องกัน เล็งแขนอาวุธและแบ็คแพ็คที่เสียหาย แดชยกเลิกจังหวะ ตัดเสาใต้ศัตรูบนดาดฟ้า และหลบตึกถล่ม',
+        'เมืองทำลายได้และเสียงสะท้อนเมือง: ตึกเอียงถล่มตามเสาที่เสียหายจริง พร้อมแสงสะท้อนแรงระเบิด คลื่นกระแทกในอ่าว และเสียงก้องระหว่างตึก'
+      ]
+    },
+    tip: {
+      en: { keys: ['E', 'F', 'R'], text: 'Finish any match to grab your 8s 3D Kill-Cam share link or export a 60fps MP4 clip right from the results screen.' },
+      'zh-HK': { keys: ['E', 'F', 'R'], text: '每場對戰結束後，可直接喺結算畫面複製 8 秒 3D 精彩重播連結或者匯出 60fps MP4 短片。' },
+      'zh-TW': { keys: ['E', 'F', 'R'], text: '每場對戰結束後，可直接在結算畫面複製 8 秒 3D 精彩重播連結或匯出 60fps MP4 短片。' },
+      'zh-CN': { keys: ['E', 'F', 'R'], text: '每场对战结束后，可直接在结算画面复制 8 秒 3D 精彩重播链接或导出 60fps MP4 短片。' },
+      ja: { keys: ['E', 'F', 'R'], text: '試合終了後のリザルト画面から、8秒3Dキルカムの共有リンクコピーや60fps MP4書き出しがすぐに行えます。' },
+      ko: { keys: ['E', 'F', 'R'], text: '경기 종료 후 결과 화면에서 8초 3D 킬캠 공유 링크 복사 또는 60fps MP4 내보내기를 바로 이용할 수 있습니다.' },
+      th: { keys: ['E', 'F', 'R'], text: 'หลังจบแมตช์สามารถคัดลอกลิงก์คิลแคม 3D 8 วินาที หรือส่งออกคลิป MP4 60fps ได้ทันทีจากหน้าสรุปผล' }
+    }
+  },
+  {
+    id: '2026-12-26-four-suits-combat-motion-v137',
+    version: 'v1.37',
+    date: '2026-12-26',
+    category: 'combat',
+    featured: false,
+    badge: {
+      en: 'COMBAT',
+      'zh-HK': '戰鬥',
+      'zh-TW': '戰鬥',
+      'zh-CN': '战斗',
+      ja: '戦闘',
+      ko: '전투',
+      th: 'การต่อสู้'
     },
     title: {
       en: 'Refined Four-Suit Combat Animations, Accurate Proportions & Melee Clash Poses',

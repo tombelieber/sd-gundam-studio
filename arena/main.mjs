@@ -86,6 +86,7 @@ import {createAnalyticsClient,inAppPlatform,isAnalyticsQa,isInAppBrowser} from '
 import {preferences} from './options.mjs'
 import {decodeReplayContainer,isValidReplayCode,maybeGunzip,normalizeReplayCode,replayShareUrl} from './replay-format.mjs'
 import {saveRecentReplay} from './replay-ui.mjs'
+import {createKillCamCopyRow,createKillCamRing,decodeKillCamPayload,encodeKillCamUrl,exportKillCamMp4} from './killcam-highlight.mjs'
 import {androidChromeIntentUrl,copyTextWithFallback,playShareUrl} from './auth-ui-form.mjs'
 import {isValidPlayableUnit,resolveUnitChassis} from './unit-kit-resolver.mjs'
 
@@ -107,6 +108,8 @@ const persistUnit=uid=>{
   return next
 }
 const sound=audio()
+const killCamRing=createKillCamRing()
+let killCamTick=0
 let view=el('space')
 const hudCanvas=el('hud')
 const mapZoom=createMapZoom()
@@ -920,7 +923,7 @@ function mountPauseSwapSelector(){
 
 const menu=hangar(opts,paths,{
   launch,leave,resume,toggle:toggleHud,
-  openReplay,openReplayBytes,saveClip,
+  openReplay,openReplayBytes,openKillCam,saveClip,
   ensureUnit:uid=>game?.ensureUnit?.(uid),
   joinRoom:(room,target)=>menu.join(room,target),
   networkReport:()=>session?.link?.report(),
@@ -1179,6 +1182,25 @@ function initReplayHud(createReplayHud){
     a.download=`${session.replayCode||'sd-gundam-replay'}.sgrep`
     a.click()
     setTimeout(()=>URL.revokeObjectURL(a.href),1500)
+  },
+  async onExportMp4(btn){
+    if(!view)return
+    try{
+      const blob=await exportKillCamMp4({
+        canvas:view,
+        durationSec:Math.min(8,session?.replay?.durationSec||4),
+        fps:60,
+        button:btn
+      })
+      const a=document.createElement('a')
+      a.href=URL.createObjectURL(blob)
+      a.download=`${session?.replayCode||'sd-gundam-killcam'}.${blob.type.includes('mp4')?'mp4':'webm'}`
+      a.click()
+      setTimeout(()=>URL.revokeObjectURL(a.href),1500)
+      toast(t('Clip exported!','片段已匯出！'))
+    }catch{
+      toast(t('MP4 export unavailable in this browser','此瀏覽器暫時唔支援匯出 MP4'))
+    }
   }
 })
   return replayHud
@@ -1235,6 +1257,46 @@ async function openReplay(rawCode,{startAt=0,clean=false}={}){
     await openReplayBytes(raw,`${code}.sgrep`,{code,startAt,clean})
   }catch{
     toast(t('Failed to load replay','載入重播失敗'))
+  }
+}
+
+async function openKillCam(encodedPayload){
+  if(!game||!encodedPayload)return
+  toast(t('Loading 3D Kill-Cam…','載入 3D 精彩重播中…'))
+  try{
+    const decoded=await decodeKillCamPayload(encodedPayload)
+    disconnect()
+    game.reset()
+    ui.clear()
+    el('results').hidden=true
+    el('hangar').hidden=true
+    el('shade').className='in-game'
+    setHudCanvasHidden(gpuHudActive&&!mapZoom.open)
+    const [{createReplayPlayer},{createReplayCamera},{createReplayHud}]=await Promise.all([
+      import('./replay-player.mjs'),
+      import('./replay-camera.mjs'),
+      import('./replay-hud.mjs')
+    ])
+    const hudApi=initReplayHud(createReplayHud)
+    const replay=createReplayPlayer(decoded,{startAt:0})
+    const replayCam=createReplayCamera()
+    const firstSnap=replay.sample(0)
+    replayCam.setMode('free',firstSnap.me)
+    session={
+      mode:'replay',room:'KILLCAM',id:firstSnap.focusId,
+      abort:new AbortController(),events:[],state:firstSnap.state,
+      replay,replayCam,replayCode:'KILLCAM',replayRawBytes:null,
+      replayClean:false,replayWeather:'auto',
+      paused:false,finished:false,entered:true
+    }
+    hudApi.show({replayCode:'KILLCAM',modeLabel:'8S KILL-CAM',weather:'auto',clean:false})
+    diagnostics.clean=false
+    sound.unlock()
+    configure('volume')
+    last=0
+  }catch(err){
+    console.warn('Kill-Cam decode error',err)
+    toast(t('Invalid Kill-Cam link','無效嘅精彩重播連結'))
   }
 }
 
@@ -1775,19 +1837,66 @@ function result(state,me){
   }
   const rr=el('resultReplay')
   if(rr){
+    rr.innerHTML=''
     const info=session?.lastReplay
+    let hasContent=false
     if(info?.ok&&info.code){
-      rr.hidden=false
-      rr.innerHTML=
-        `<span style="font-size:12px;font-weight:750;opacity:.8">${t('Replay Share Code','重播分享碼')}</span>`+
-        `<button type="button" id="resultReplayCopy" class="rh-btn"><span class="rh-code">${info.code}</span> 📋</button>`+
-        `<button type="button" id="resultReplayWatch" class="rh-btn primary">${t('Watch Replay','觀看重播')}</button>`
-      el('resultReplayCopy').onclick=e=>copyTextWithFallback(e.currentTarget,replayShareUrl(info.code),null,toast,t)
-      el('resultReplayWatch').onclick=()=>openReplay(info.code)
-    }else{
-      rr.hidden=true
-      rr.innerHTML=''
+      hasContent=true
+      const label=document.createElement('span')
+      label.style.cssText='font-size:12px;font-weight:750;opacity:.8'
+      label.textContent=t('Replay Share Code','重播分享碼')
+      const copyBtn=document.createElement('button')
+      copyBtn.type='button';copyBtn.id='resultReplayCopy';copyBtn.className='rh-btn'
+      copyBtn.innerHTML=`<span class="rh-code">${info.code}</span> 📋`
+      copyBtn.onclick=e=>copyTextWithFallback(e.currentTarget,replayShareUrl(info.code),null,toast,t)
+      const watchBtn=document.createElement('button')
+      watchBtn.type='button';watchBtn.id='resultReplayWatch';watchBtn.className='rh-btn primary'
+      watchBtn.textContent=t('Watch Replay','觀看重播')
+      watchBtn.onclick=()=>openReplay(info.code)
+      rr.append(label,copyBtn,watchBtn)
     }
+    if(killCamRing.frameCount>12){
+      hasContent=true
+      const kcBytes=killCamRing.exportBytes()
+      const kcWrap=document.createElement('div')
+      kcWrap.style.cssText='box-sizing:border-box;width:100%;max-width:100%;min-width:0;display:flex;flex-direction:column;gap:6px;margin-top:4px'
+      const kcActions=document.createElement('div')
+      kcActions.style.cssText='display:flex;flex-wrap:wrap;gap:6px;justify-content:center'
+      const watchKcBtn=document.createElement('button')
+      watchKcBtn.type='button';watchKcBtn.id='resultKillCamWatch';watchKcBtn.className='rh-btn'
+      watchKcBtn.textContent=t('3D Kill-Cam','3D 精彩重播')
+      const mp4Btn=document.createElement('button')
+      mp4Btn.type='button';mp4Btn.id='resultKillCamMp4';mp4Btn.className='rh-btn'
+      mp4Btn.textContent=t('Export .mp4','匯出 .mp4')
+      mp4Btn.onclick=async()=>{
+        try{
+          const blob=await exportKillCamMp4({canvas:view,durationSec:4,fps:60,button:mp4Btn})
+          const a=document.createElement('a')
+          a.href=URL.createObjectURL(blob)
+          a.download=`sd-gundam-killcam.${blob.type.includes('mp4')?'mp4':'webm'}`
+          a.click()
+          setTimeout(()=>URL.revokeObjectURL(a.href),1500)
+          toast(t('Clip exported!','片段已匯出！'))
+        }catch{
+          toast(t('MP4 export unavailable','此瀏覽器暫時唔支援匯出 MP4'))
+        }
+      }
+      kcActions.append(watchKcBtn,mp4Btn)
+      kcWrap.append(kcActions)
+      rr.append(kcWrap)
+      encodeKillCamUrl(kcBytes,location.origin).then(res=>{
+        if(res.needsFallback&&info?.code){
+          const row=createKillCamCopyRow(replayShareUrl(info.code),{label:t('Copy Replay Link','複製重播連結'),toast})
+          kcWrap.append(row)
+          watchKcBtn.onclick=()=>openReplay(info.code)
+        }else{
+          const row=createKillCamCopyRow(res.url,{label:t('Copy 8s Kill-Cam Link','複製 8 秒精彩連結'),toast})
+          kcWrap.append(row)
+          watchKcBtn.onclick=()=>openKillCam(res.payload)
+        }
+      }).catch(()=>{})
+    }
+    rr.hidden=!hasContent
   }
   el('results').hidden=false
   el('again').focus({preventScroll:true})
@@ -2186,6 +2295,9 @@ function battle(dt,rawFrameMs=dt*1000){
     camInput={...simInput,yaw,pitch,showcase:false}
   }
   const view=cur.shots?.sample(state,events)
+  if(!cur.paused&&cur.mode!=='replay'){
+    killCamRing.recordTick(killCamTick++,state.players,events,me.id)
+  }
   setCombat2FrameFn?.(view?.state??state,view?.fx??events)
   profiler.markPhase(0)
   diagnostics.loss=loss

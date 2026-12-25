@@ -861,5 +861,14 @@ export const KO_DICT = {
   'EX INCOMING': '적 필살기 경고',
   'CLASH!': '칼날 충돌!',
   'ETERNAL PAIR': '이터널 페어',
-  'ZAFT ACE': '자프트 에이스'
+  'ZAFT ACE': '자프트 에이스',
+  'Clip exported!': '클립을 내보냈습니다!',
+  'MP4 export unavailable in this browser': '이 브라우저에서는 MP4 내보내기를 지원하지 않습니다',
+  'Loading 3D Kill-Cam…': '3D 킬캠 불러오는 중…',
+  'Invalid Kill-Cam link': '유효하지 않은 킬캠 링크입니다',
+  '3D Kill-Cam': '3D 킬캠',
+  'Export .mp4': '.mp4 내보내기',
+  'MP4 export unavailable': 'MP4 내보내기를 사용할 수 없습니다',
+  'Copy Replay Link': '리플레이 링크 복사',
+  'Copy 8s Kill-Cam Link': '8초 킬캠 링크 복사'
 }

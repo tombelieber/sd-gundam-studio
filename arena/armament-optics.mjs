@@ -697,6 +697,16 @@ export function armamentOptics(scene,getPilot){
         bounceLights.setSlot(bSlots++,o.x,o.y,o.z,22+energy*8,c?c.x:.38,c?c.y:.82,c?c.z:1,Math.min(1.0,energy*.65))
       }
     }
+    // Merge decaying tower-collapse / heavy-impact flashes into the fixed 4-slot bounce cluster.
+    const collapseFlashes=scene.userData.collapseFlashes
+    if(collapseFlashes){
+      for(let i=0;i<collapseFlashes.length;i++){
+        const fl=collapseFlashes[i]
+        if(fl.life>0&&fl.intensity>0.04){
+          bounceLights.push(fl.x,fl.y,fl.z,fl.radius,fl.r,fl.g,fl.b,fl.intensity)
+        }
+      }
+    }
     if(reduced){
       ink.visible=false
       remoteInk.visible=false

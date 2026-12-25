@@ -4,6 +4,7 @@ extern crate alloc;
 
 pub mod harbour;
 pub mod kernel;
+pub mod pro_bot;
 pub mod rollback;
 pub mod sgf4;
 pub mod unit_table;
@@ -1656,6 +1657,7 @@ static PENDING_WORLD: SyncCell<WorldAsset> = SyncCell(UnsafeCell::new(None));
 static PENDING_UNITS: SyncCell<UnitTable> = SyncCell(UnsafeCell::new(None));
 static ACTIVE_ENGINE: SyncCell<Box<SimEngine>> = SyncCell(UnsafeCell::new(None));
 static SCRATCH_BUF: SyncCell<Vec<u8>> = SyncCell(UnsafeCell::new(None));
+static PRO_BOT_WEIGHTS: SyncCell<Vec<u8>> = SyncCell(UnsafeCell::new(None));
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sim_scratch_ptr(len: usize) -> *mut u8 {
@@ -2297,6 +2299,47 @@ pub extern "C" fn sim_apply_part_hit(
             t,
         );
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sim_pro_bot_weights_bytes() -> u32 {
+    pro_bot::PBW_BYTES as u32
+}
+
+/// # Safety
+/// `ptr` must point to a valid readable allocation of at least `len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sim_load_pro_bot_weights(ptr: *const u8, len: usize) -> u32 {
+    if ptr.is_null() || len != pro_bot::PBW_BYTES {
+        return 0;
+    }
+    // SAFETY: Caller passes a valid slice matching `PBW_BYTES`.
+    let bytes = unsafe { core::slice::from_raw_parts(ptr, len) };
+    if !pro_bot::validate_pbw(bytes) {
+        return 0;
+    }
+    // SAFETY: Single-threaded WASM initialization path.
+    let slot = unsafe { &mut *PRO_BOT_WEIGHTS.0.get() };
+    *slot = Some(bytes.to_vec());
+    1
+}
+
+/// # Safety
+/// `obs_ptr` must point to `BOT_IN` f32s and `out_ptr` to `BOT_OUT` writable f32s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sim_eval_pro_bot(obs_ptr: *const f32, out_ptr: *mut f32) -> u32 {
+    if obs_ptr.is_null() || out_ptr.is_null() {
+        return 0;
+    }
+    // SAFETY: Single-threaded WASM inference path; weights loaded via `sim_load_pro_bot_weights`.
+    let Some(weights) = (unsafe { (*PRO_BOT_WEIGHTS.0.get()).as_deref() }) else {
+        return 0;
+    };
+    // SAFETY: Caller provides BOT_IN readable f32s and BOT_OUT writable f32s.
+    let obs = unsafe { &*(obs_ptr as *const [f32; pro_bot::BOT_IN]) };
+    // SAFETY: Caller provides non-overlapping BOT_OUT writable f32s.
+    let out = unsafe { &mut *(out_ptr as *mut [f32; pro_bot::BOT_OUT]) };
+    pro_bot::eval_pro_bot(weights, obs, out)
 }
 
 #[cfg(test)]

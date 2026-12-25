@@ -55,7 +55,7 @@ import {
   resolveDefenseSpec, resolveFormSpec, resolveUnitCapabilities
 } from './unit-kit-resolver.mjs'
 import {
-  SIM_CORE_WASM_B64, UNIT_TABLE_B64, decodeB64ToUint8Array
+  PRO_BOT_WEIGHTS_B64, SIM_CORE_WASM_B64, UNIT_TABLE_B64, decodeB64ToUint8Array
 } from './wasm/sim-core-embedded.mjs'
 
 export * from './sim-constants.mjs'
@@ -120,6 +120,81 @@ function loadEmbeddedUnits(ex) {
   ex.sim_init_units(ptr, uBytes.byteLength)
 }
 
+export const PRO_BOT_IN_DIM = 20
+export const PRO_BOT_OUT_DIM = 12
+export const PRO_BOT_FLAGS = Object.freeze({
+  DASH_CANCEL: 1 << 0,
+  JUST_GUARD: 1 << 1,
+  FIRE: 1 << 2,
+  FOCUS_ARM: 1 << 3,
+  FOCUS_WING: 1 << 4,
+  SLICE_COL: 1 << 5,
+  EVADE_COLLAPSE: 1 << 6,
+  MELEE_RUSH: 1 << 7,
+  ULT_COMMIT: 1 << 8
+})
+
+let _proBotLoaded = false
+let _proBotObsPtr = 0
+let _proBotOutPtr = 0
+let _proBotObsView = null
+let _proBotOutView = null
+let _proBotBufRef = null
+
+function loadEmbeddedProBotWeights(ex) {
+  if (!PRO_BOT_WEIGHTS_B64 || typeof ex.sim_load_pro_bot_weights !== 'function') {
+    _proBotLoaded = false
+    return false
+  }
+  const bBytes = decodeB64ToUint8Array(PRO_BOT_WEIGHTS_B64)
+  if (!bBytes.byteLength) {
+    _proBotLoaded = false
+    return false
+  }
+  const ptr = ex.sim_scratch_ptr(bBytes.byteLength + 256)
+  bindViews(ex)
+  _u8.set(bBytes, ptr)
+  const ok = ex.sim_load_pro_bot_weights(ptr, bBytes.byteLength) !== 0
+  _proBotLoaded = ok
+  // Reuse the same staging buffer after weights are copied into Rust Vec.
+  _proBotObsPtr = ex.sim_scratch_ptr((PRO_BOT_IN_DIM + PRO_BOT_OUT_DIM) * 4) >>> 0
+  _proBotOutPtr = _proBotObsPtr + PRO_BOT_IN_DIM * 4
+  bindViews(ex)
+  _proBotBufRef = _cachedBuf
+  _proBotObsView = new Float32Array(_cachedBuf, _proBotObsPtr, PRO_BOT_IN_DIM)
+  _proBotOutView = new Float32Array(_cachedBuf, _proBotOutPtr, PRO_BOT_OUT_DIM)
+  return ok
+}
+
+export function isProBotLoaded() {
+  return _proBotLoaded
+}
+
+/**
+ * Evaluate the externalized quantized i8 2-layer MLP Pro Bot policy inside `sim_core.wasm`.
+ * Zero heap allocations per call when `out` is supplied.
+ * Returns bitmask of PRO_BOT_FLAGS.
+ */
+export function evalProBot(obs, out = null) {
+  const ex = ensureSimWasmSync()
+  if (!_proBotLoaded && !loadEmbeddedProBotWeights(ex)) return 0
+  bindViews(ex)
+  if (_proBotBufRef !== _cachedBuf) {
+    _proBotBufRef = _cachedBuf
+    _proBotObsView = new Float32Array(_cachedBuf, _proBotObsPtr, PRO_BOT_IN_DIM)
+    _proBotOutView = new Float32Array(_cachedBuf, _proBotOutPtr, PRO_BOT_OUT_DIM)
+  }
+  for (let i = 0; i < PRO_BOT_IN_DIM; i++) {
+    const v = obs[i]
+    _proBotObsView[i] = Number.isFinite(v) ? v : 0
+  }
+  const mask = ex.sim_eval_pro_bot(_proBotObsPtr, _proBotOutPtr) >>> 0
+  if (out) {
+    for (let i = 0; i < PRO_BOT_OUT_DIM; i++) out[i] = _proBotOutView[i]
+  }
+  return mask
+}
+
 function activateExports(ex) {
   if (!ex || typeof ex.sim_kernel_slab_ptr !== 'function') {
     throw new Error('Invalid sim_core.wasm exports')
@@ -130,6 +205,7 @@ function activateExports(ex) {
   _kernelBase = _kernelPtr >> 2
   bindViews(ex)
   loadEmbeddedUnits(ex)
+  loadEmbeddedProBotWeights(ex)
   return ex
 }
 

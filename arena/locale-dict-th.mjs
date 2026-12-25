@@ -861,5 +861,14 @@ export const TH_DICT = {
   'EX INCOMING': 'ศัตรูใช้อัลติ!',
   'CLASH!': 'ปะทะดาบ!',
   'ETERNAL PAIR': 'คู่หูอีเทอร์นัล',
-  'ZAFT ACE': 'เอซ ZAFT'
+  'ZAFT ACE': 'เอซ ZAFT',
+  'Clip exported!': 'ส่งออกคลิปแล้ว!',
+  'MP4 export unavailable in this browser': 'เบราว์เซอร์นี้ไม่รองรับการส่งออก MP4',
+  'Loading 3D Kill-Cam…': 'กำลังโหลดคิลแคม 3D…',
+  'Invalid Kill-Cam link': 'ลิงก์คิลแคมไม่ถูกต้อง',
+  '3D Kill-Cam': 'คิลแคม 3D',
+  'Export .mp4': 'ส่งออก .mp4',
+  'MP4 export unavailable': 'ไม่สามารถส่งออก MP4 ได้',
+  'Copy Replay Link': 'คัดลอกลิงก์รีเพลย์',
+  'Copy 8s Kill-Cam Link': 'คัดลอกลิงก์คิลแคม 8 วินาที'
 }

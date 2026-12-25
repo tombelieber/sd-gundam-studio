@@ -31,6 +31,8 @@ export function demolitionEffects(scene,released){
   const plumes=[]
   const impulsePool=Array.from({length:24},()=>({kind:'impact',x:0,y:0,z:0,mass:0,speed:0}))
   const impulses=[]
+  const collapseFlashes=Array.from({length:4},()=>({x:0,y:0,z:0,radius:0,r:1,g:0.58,b:0.22,intensity:0,life:0,maxLife:1}))
+  if(scene?.userData)scene.userData.collapseFlashes=collapseFlashes
   const dust=dustClouds(scene,mesh.uniforms)
   const contacts=debrisContacts(dust,stones,glass)
   const normal=V(),side=V(),vertical=V(),center=V(),first=V(),offset=V()
@@ -189,6 +191,19 @@ export function demolitionEffects(scene,released){
     const slot=impulsePool[impulses.length]
     slot.kind=kind;slot.x=x;slot.y=y;slot.z=z;slot.mass=mass;slot.speed=speed
     impulses.push(slot)
+    if(kind==='impact'&&mass>=300){
+      let target=collapseFlashes[0]
+      for(let i=1;i<collapseFlashes.length;i++){
+        if(collapseFlashes[i].intensity<target.intensity)target=collapseFlashes[i]
+      }
+      const scale=Math.min(1.6,Math.max(0.55,Math.sqrt(mass/600)*0.7))
+      target.x=x;target.y=y+2.5;target.z=z
+      target.radius=Math.min(72,26+scale*28)
+      target.r=1.0;target.g=0.56;target.b=0.22
+      target.intensity=Math.min(2.2,scale*1.35)
+      target.life=target.maxLife=Math.min(1.15,0.45+scale*0.4)
+      scene?.userData?.bounceLights?.push?.(target.x,target.y,target.z,target.radius,target.r,target.g,target.b,target.intensity)
+    }
   }
 
   function land(b,speed,impact){
@@ -627,6 +642,12 @@ export function demolitionEffects(scene,released){
     }
     released?.update(mesh.groups[3])
     if(plumes.length)stepPlumes(step)
+    for(let i=0;i<collapseFlashes.length;i++){
+      const fl=collapseFlashes[i]
+      if(fl.life<=0)continue
+      fl.life=Math.max(0,fl.life-step)
+      fl.intensity=(fl.life/fl.maxLife)*Math.min(2.2,fl.radius*0.032)
+    }
     contacts.flush()
     dust.update(step,camera,inside,weather,reduced,quality,clock)
   }
@@ -640,6 +661,7 @@ export function demolitionEffects(scene,released){
     prevTime=null
     plumes.length=0
     impulses.length=0
+    for(let i=0;i<collapseFlashes.length;i++){collapseFlashes[i].life=0;collapseFlashes[i].intensity=0}
     contacts.clear()
     dust.clear()
   }

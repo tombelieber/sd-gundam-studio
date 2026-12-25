@@ -871,5 +871,14 @@ export const JA_DICT = {
   'EX INCOMING': '敵必殺技接近',
   'CLASH!': '鍔迫り合い！',
   'ETERNAL PAIR': 'エターナル連携',
-  'ZAFT ACE': 'ザフト・エース'
+  'ZAFT ACE': 'ザフト・エース',
+  'Clip exported!': 'クリップを書き出しました！',
+  'MP4 export unavailable in this browser': 'このブラウザではMP4書き出しに対応していません',
+  'Loading 3D Kill-Cam…': '3Dキルカムを読み込み中…',
+  'Invalid Kill-Cam link': '無効なキルカムリンクです',
+  '3D Kill-Cam': '3Dキルカム',
+  'Export .mp4': '.mp4を書き出す',
+  'MP4 export unavailable': 'MP4書き出しを利用できません',
+  'Copy Replay Link': 'リプレイリンクをコピー',
+  'Copy 8s Kill-Cam Link': '8秒キルカムリンクをコピー'
 }

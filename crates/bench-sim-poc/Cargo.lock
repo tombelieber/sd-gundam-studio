@@ -5,3 +5,18 @@ version = 4
 [[package]]
 name = "bench-sim-poc"
 version = "0.1.0"
+dependencies = [
+ "sim-core",
+ "world-core",
+]
+
+[[package]]
+name = "sim-core"
+version = "0.1.0"
+dependencies = [
+ "world-core",
+]
+
+[[package]]
+name = "world-core"
+version = "0.1.0"

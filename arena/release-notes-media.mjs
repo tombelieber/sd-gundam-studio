@@ -7,6 +7,40 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-26-extreme-engine-killcam-pro-ai-v138': Object.freeze([
+    {
+      id: 'v138-extreme-engine',
+      kind: 'single',
+      src: M('v138-extreme-engine.webp'),
+      tag: {
+        en: 'KILL-CAM · PRO AI · LIVING CITY',
+        'zh-HK': '精彩重播・進階 AI・動態城市',
+        'zh-TW': '精彩重播・進階 AI・動態城市',
+        'zh-CN': '精彩重播・进阶 AI・动态城市',
+        ja: 'キルカム・強化AI・破壊都市',
+        ko: '킬캠 · 강화 AI · 파괴 도시',
+        th: 'คิลแคม · AI ขั้นสูง · เมืองทำลายได้'
+      },
+      title: {
+        en: '8s 3D Kill-Cam Sharing, Smarter Rivals, Collapsing Towers & Harbour Acoustics',
+        'zh-HK': '8 秒 3D 精彩重播與 MP4 匯出・進階 AI・大樓倒塌與峽谷迴音',
+        'zh-TW': '8 秒 3D 精彩重播與 MP4 匯出・進階 AI・大樓倒塌與峽谷迴音',
+        'zh-CN': '8 秒 3D 精彩重播与 MP4 导出・进阶 AI・大楼倒塌与峡谷回音',
+        ja: '8秒3Dキルカム共有・MP4書き出し・強化AI・ビル倒壊と都市反響音',
+        ko: '8초 3D 킬캠 공유·MP4 내보내기 · 강화 AI · 빌딩 붕괴 및 도시 음향',
+        th: 'แชร์คิลแคม 3D 8 วินาทีและส่งออก MP4 · AI ฉลาดขึ้น · ตึกถล่มและเสียงสะท้อนเมือง'
+      },
+      caption: {
+        en: 'Real hardware-rendered combat showcase: shareable 8-second 3D highlights with free-orbit camera and 60fps MP4 export, adaptive tactical AI pilots, dynamic skyscraper collapses and explosion bounce lighting over Victoria Harbour.',
+        'zh-HK': '實機硬體繪圖展示：一鍵複製 8 秒 3D 自由鏡頭精彩重播同 60fps MP4 匯出、懂得精準擋格同拆武器部位嘅進階 AI、真實大樓倒塌同維港爆炸動態反光。',
+        'zh-TW': '實機硬體繪圖展示：一鍵複製 8 秒 3D 自由鏡頭精彩重播與 60fps MP4 匯出、懂得精準格擋與破壞武器部位的進階 AI、真實大樓倒塌與維港爆炸動態反光。',
+        'zh-CN': '实机硬件绘图展示：一键复制 8 秒 3D 自由镜头精彩重播与 60fps MP4 导出、懂得精准格挡与破坏武器部位的进阶 AI、真实大楼倒塌与维港爆炸动态反光。',
+        ja: '実機描画スクリーンショット：自由視点で共有できる8秒3Dキルカムと60fps MP4出力、的確な防御や武装破壊を狙うAI、リアルなビル倒壊と爆発の照り返し表現。',
+        ko: '실제 하드웨어 렌더링 캡처: 자유 시점으로 공유하는 8초 3D 킬캠과 60fps MP4 출력, 정밀 가드와 무장 파괴를 노리는 AI, 역동적인 빌딩 붕괴와 폭발 반사광.',
+        th: 'ภาพจริงจากฮาร์ดแวร์กราฟิก: คิลแคม 3D 8 วินาทีแบบกล้องอิสระพร้อมส่งออก MP4 60fps, AI เชิงกลยุทธ์ที่รู้จักป้องกันและทำลายชิ้นส่วนอาวุธ, ตึกถล่มสมจริง และแสงสะท้อนแรงระเบิดเหนืออ่าววิคตอเรีย'
+      }
+    }
+  ]),
   '2026-12-26-four-suits-combat-motion-v137': Object.freeze([
     {
       id: 'v137-four-suits-motion',

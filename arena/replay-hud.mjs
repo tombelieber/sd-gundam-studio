@@ -36,7 +36,8 @@ export function createReplayHud(root, {
   onSetFov,
   onSetWeather,
   onToggleClean,
-  onDownload
+  onDownload,
+  onExportMp4
 }) {
   ensureStyles()
   let code = ''
@@ -126,10 +127,11 @@ export function createReplayHud(root, {
     const smoothBtn = mkBtn(t('Glide', '平滑'), onToggleSmooth)
     smoothBtn.dataset.role = 'smooth'
     const dlBtn = mkBtn('↓ .sgrep', onDownload)
+    const mp4Btn = onExportMp4 ? mkBtn('↓ .mp4', e => onExportMp4(e.currentTarget)) : null
     const cleanBtn = mkBtn(t('Clean Feed (H)', '純淨畫面 (H)'), onToggleClean)
     cleanBtn.dataset.role = 'clean'
 
-    right.append(camWrap, smoothBtn, weatherSel, dlBtn, cleanBtn)
+    right.append(camWrap, smoothBtn, weatherSel, dlBtn, ...(mp4Btn ? [mp4Btn] : []), cleanBtn)
     top.append(left, right)
 
     const mid = document.createElement('div')
