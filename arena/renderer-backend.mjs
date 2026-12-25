@@ -259,19 +259,90 @@ function withTimeout(promise, timeoutMs, label = 'timeout') {
   })
 }
 
-async function probeWebGPUAdapter(powerPreference, timeoutMs = 1500) {
+function sanitizeFallbackError(raw, maxLen = 120) {
+  const cap = Math.max(1, Math.min(120, Math.round(Number(maxLen) || 120)))
+  const text = typeof raw === 'string' ? raw : (raw?.message || String(raw || ''))
+  return text
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b/g, '')
+    .replace(/(?:\/[A-Za-z0-9._-]+){2,}/g, '')
+    .replace(/[^\x20-\x7E]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, cap)
+}
+
+const WEBGPU_KNOWN_FEATURES = Object.freeze([
+  'core-features-and-limits',
+  'depth-clip-control',
+  'depth32float-stencil8',
+  'texture-compression-bc',
+  'texture-compression-bc-sliced-3d',
+  'texture-compression-etc2',
+  'texture-compression-astc',
+  'texture-compression-astc-sliced-3d',
+  'timestamp-query',
+  'indirect-first-instance',
+  'shader-f16',
+  'rg11b10ufloat-renderable',
+  'bgra8unorm-storage',
+  'float32-filterable',
+  'float32-blendable',
+  'clip-distances',
+  'dual-source-blending',
+  'subgroups',
+  'texture-formats-tier1',
+  'texture-formats-tier2'
+])
+
+function classifyWebGpuFallbackError(err, hasRenderer) {
+  const msg = String(err?.message || err || '')
+  if (/TSL runtime load timeout/i.test(msg)) return 'tsl_timeout'
+  if (/device init timeout/i.test(msg)) return 'device_timeout'
+  if (/renderer init timeout/i.test(msg)) return 'init_timeout'
+  if (/non-WebGPU backend/i.test(msg)) return 'non_webgpu_backend'
+  if (!hasRenderer && /device/i.test(msg)) return 'device_error'
+  if (!hasRenderer) return 'tsl_import_error'
+  return 'init_error'
+}
+
+async function requestSingleWebGpuDevice(adapter, timeoutMs) {
+  if (!adapter || typeof adapter.requestDevice !== 'function') return null
+  const requiredFeatures = []
+  if (adapter.features && typeof adapter.features.has === 'function') {
+    for (let i = 0; i < WEBGPU_KNOWN_FEATURES.length; i++) {
+      const name = WEBGPU_KNOWN_FEATURES[i]
+      if (adapter.features.has(name)) requiredFeatures.push(name)
+    }
+  }
+  const descriptor = requiredFeatures.length ? { requiredFeatures } : undefined
+  return withTimeout(adapter.requestDevice(descriptor), timeoutMs, 'WebGPU device init timeout')
+}
+
+async function probeWebGPUAdapter(powerPreference, timeoutMs = 2000) {
   const gpu = globalThis.navigator?.gpu
-  if (!gpu || typeof gpu.requestAdapter !== 'function') return null
+  if (!gpu || typeof gpu.requestAdapter !== 'function') {
+    return { adapter: null, reason: 'no_webgpu_api', error: '' }
+  }
+  const resolvedPower = powerPreference === 'default'
+    ? undefined
+    : (powerPreference === 'low-power' ? 'low-power' : 'high-performance')
   try {
-    return await withTimeout(
-      gpu.requestAdapter({
-        powerPreference: powerPreference === 'default' ? undefined : 'high-performance'
-      }),
+    const adapter = await withTimeout(
+      gpu.requestAdapter(resolvedPower ? { powerPreference: resolvedPower } : undefined),
       timeoutMs,
       'WebGPU adapter probe timeout'
     )
-  } catch {
-    return null
+    if (!adapter) return { adapter: null, reason: 'adapter_null', error: '' }
+    return { adapter, reason: '', error: '' }
+  } catch (err) {
+    const msg = sanitizeFallbackError(err)
+    const isTimeout = /timeout/i.test(msg)
+    return {
+      adapter: null,
+      reason: isTimeout ? 'adapter_timeout' : 'adapter_error',
+      error: msg
+    }
   }
 }
 
@@ -316,12 +387,14 @@ export async function createArenaRenderer(canvas, opts = {}) {
   }
 
   let webgpuFailed = false
+  let fallbackReason = ''
+  let fallbackError = ''
   const shouldTryWebGPU = preference === 'webgpu' || (preference === 'auto' && !lowGpu)
 
   if (shouldTryWebGPU) {
-    const adapterTimeoutMs = Number.isFinite(opts.adapterTimeoutMs) ? opts.adapterTimeoutMs : 1500
-    const initTimeoutMs = Number.isFinite(opts.initTimeoutMs) ? opts.initTimeoutMs : 3500
-    const tslTimeoutMs = Number.isFinite(opts.tslTimeoutMs) ? opts.tslTimeoutMs : 10000
+    const adapterTimeoutMs = Number.isFinite(opts.adapterTimeoutMs) ? opts.adapterTimeoutMs : 2000
+    const initTimeoutMs = Number.isFinite(opts.initTimeoutMs) ? opts.initTimeoutMs : 6000
+    const tslTimeoutMs = Number.isFinite(opts.tslTimeoutMs) ? opts.tslTimeoutMs : 12000
     const canProbeGpu = Boolean(opts.skipAdapterProbe || typeof globalThis.navigator?.gpu?.requestAdapter === 'function')
     // Overlap dynamic three/webgpu + three/tsl + BloomNode imports with GPU adapter probing
     // so cold-start WebGPU sessions eliminate a full sequential network/parse wave.
@@ -329,9 +402,15 @@ export async function createArenaRenderer(canvas, opts = {}) {
       ? withTimeout(ensureTslRuntime(), tslTimeoutMs, 'WebGPU TSL runtime load timeout')
       : null
     if (runtimePromise) runtimePromise.catch(() => {})
-    const adapter = opts.skipAdapterProbe ? {} : await probeWebGPUAdapter(preferred.powerPreference, adapterTimeoutMs)
+    const probe = opts.adapter
+      ? { adapter: opts.adapter, reason: '', error: '' }
+      : (opts.skipAdapterProbe
+        ? { adapter: { info: opts.adapterInfo || null }, reason: '', error: '' }
+        : await probeWebGPUAdapter(preferred.powerPreference, adapterTimeoutMs))
+    const adapter = probe?.adapter || null
     if (adapter) {
       let renderer = null
+      let ownedDevice = null
       try {
         const runtime = opts.tslRuntime || await (runtimePromise || withTimeout(ensureTslRuntime(), tslTimeoutMs, 'WebGPU TSL runtime load timeout'))
         state.cachedRuntime = runtime
@@ -344,6 +423,16 @@ export async function createArenaRenderer(canvas, opts = {}) {
           TSL.Node.captureStackTrace = true
         }
         const RendererCtor = opts.webgpuRenderer || WebGPU.WebGPURenderer
+        // Request a single GPUDevice from the probed adapter and pass via `parameters.device`
+        // so Three.js WebGPUBackend.init() skips its redundant internal requestAdapter() call.
+        const externalDevice = opts.device || null
+        if (!externalDevice && typeof adapter.requestDevice === 'function') {
+          ownedDevice = await requestSingleWebGpuDevice(adapter, initTimeoutMs)
+        }
+        const resolvedDevice = externalDevice || ownedDevice
+        const resolvedPower = preferred.powerPreference === 'default'
+          ? 'low-power'
+          : (preferred.powerPreference === 'low-power' ? 'low-power' : 'high-performance')
         // Keep WebGPU scenePass at constant 1x native high-DPR across ALL quality levels
         // (q=0/1/2) instead of toggling 4x <-> 0x MSAA: switching sampleCount invalidates
         // all ~83 scene GPURenderPipelines (~6.4s Metal PSO recompile freeze), wastes
@@ -353,8 +442,9 @@ export async function createArenaRenderer(canvas, opts = {}) {
           canvas,
           antialias: false,
           alpha: Boolean(preferred.alpha),
-          powerPreference: preferred.powerPreference === 'default' ? 'low-power' : 'high-performance',
-          forceWebGL: false
+          powerPreference: resolvedPower,
+          forceWebGL: false,
+          ...(resolvedDevice ? { device: resolvedDevice } : {})
         })
         if (typeof renderer.init === 'function') {
           await withTimeout(renderer.init(), initTimeoutMs, 'WebGPU renderer init timeout')
@@ -505,6 +595,8 @@ export async function createArenaRenderer(canvas, opts = {}) {
           isWebGPU: true,
           degraded: false,
           desynchronized: false,
+          fallbackReason: '',
+          fallbackError: '',
           adapterInfo,
           gpuDiagnostics,
           tsl: TSL,
@@ -517,14 +609,27 @@ export async function createArenaRenderer(canvas, opts = {}) {
             renderer.dispose?.()
           }
         }
-      } catch {
+      } catch (err) {
         webgpuFailed = true
+        fallbackReason = classifyWebGpuFallbackError(err, Boolean(renderer))
+        fallbackError = sanitizeFallbackError(err)
+        console.warn('[WebGPU] Falling back to WebGL2:', fallbackReason, fallbackError)
         try { renderer?.dispose?.() } catch {}
+        if (ownedDevice && !renderer) {
+          try { ownedDevice.destroy?.() } catch {}
+        }
         state.activeWebGPU = false
         syncGlobalRuntime()
       }
-    } else if (preference === 'webgpu') {
-      webgpuFailed = true
+    } else {
+      fallbackReason = probe?.reason || 'adapter_null'
+      fallbackError = probe?.error || ''
+      if (fallbackReason !== 'no_webgpu_api') {
+        console.warn('[WebGPU] Falling back to WebGL2:', fallbackReason, fallbackError)
+      }
+      if (preference === 'webgpu') {
+        webgpuFailed = true
+      }
     }
   }
 
@@ -545,6 +650,8 @@ export async function createArenaRenderer(canvas, opts = {}) {
     isWebGPU: false,
     degraded: Boolean(glResult.degraded || webgpuFailed),
     desynchronized: Boolean(glResult.desynchronized),
+    fallbackReason,
+    fallbackError,
     gpuDiagnostics: { uncapturedErrors: 0, zeroSizeBufferAttempts: 0, deviceLost: '', lastError: '' },
     tsl: null,
     webgpu: null,

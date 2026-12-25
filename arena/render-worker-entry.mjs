@@ -1045,6 +1045,8 @@ function startWorkerRuntime(scope) {
           maxDpr: msg.maxDpr,
           qualityCap: msg.qualityCap,
           enginePreference: msg.enginePreference,
+          skipAdapterProbe: Boolean(msg.skipAdapterProbe),
+          adapterInfo: msg.adapterInfo || null,
           search: msg.search || '',
           offscreenWorker: true,
           onGpuError: ev => post({ type: MSG.ERROR, code: 'WEBGPU_ERROR', message: ev?.message || 'WebGPU error', gpuError: ev }),
@@ -1115,6 +1117,8 @@ function startWorkerRuntime(scope) {
           zeroSizeBuffers: eng?.zeroSizeBuffers ?? 0,
           gpuDeviceLost: eng?.gpuDeviceLost || '',
           lastGpuError: eng?.lastGpuError || '',
+          fallbackReason: eng?.fallbackReason || '',
+          fallbackError: eng?.fallbackError || '',
         },
         q: game.q,
       })

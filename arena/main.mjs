@@ -2620,6 +2620,7 @@ async function init(){
   const savedFallback=readSavedFallback(globalThis.sessionStorage,rev,ua)
   const hasOffscreenCanvas=typeof view?.transferControlToOffscreen==='function'&&typeof Worker==='function'
   let adapterInfo=null
+  let probedAdapter=null
   let hasWebGPU=Boolean(globalThis.navigator?.gpu&&typeof globalThis.navigator.gpu.requestAdapter==='function')
   const prelimEnv=detectClientEnvironment({coarseMobile,hasWebGPU,hasOffscreenCanvas})
   if(hasWebGPU&&!prelimEnv.inApp&&savedFallback?.engine!=='webgl2'&&!location.search.includes('engine=webgl')){
@@ -2627,11 +2628,28 @@ async function init(){
     try{
       const adapter=await Promise.race([
         globalThis.navigator.gpu.requestAdapter({powerPreference:coarseMobile?'low-power':'high-performance'}),
-        new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('probe-timeout')),1200)})
+        new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('probe-timeout')),2000)})
       ])
-      if(!adapter)hasWebGPU=false
-      else if(adapter.info)adapterInfo=adapter.info
-    }catch{hasWebGPU=false}
+      if(!adapter){
+        hasWebGPU=false
+        if(!runtimeFallbackReason)runtimeFallbackReason='adapter_null'
+      }else{
+        probedAdapter=adapter
+        if(adapter.info){
+          adapterInfo={
+            vendor:String(adapter.info.vendor||''),
+            architecture:String(adapter.info.architecture||''),
+            device:String(adapter.info.device||''),
+            description:String(adapter.info.description||'')
+          }
+        }
+      }
+    }catch(probeErr){
+      hasWebGPU=false
+      const msg=String(probeErr?.message||probeErr||'')
+      if(!runtimeFallbackReason)runtimeFallbackReason=/timeout/i.test(msg)?'adapter_timeout':'adapter_error'
+      recordRuntimeError(probeErr)
+    }
     finally{if(timer!==null)clearTimeout(timer)}
   }
   clientEnv=detectClientEnvironment({coarseMobile,hasWebGPU,hasOffscreenCanvas,adapterInfo})
@@ -2684,6 +2702,8 @@ async function init(){
     useGpuHud:autoFitProfile.useGpuHud,
     gpuHudMaxHz:autoFitProfile.gpuHudMaxHz,
     enginePreference:autoFitProfile.engine,
+    skipAdapterProbe:hasWebGPU,
+    adapterInfo,
     autoFit:autoFitProfile,
     onError:recordRuntimeError,
     onGpuError:handleGpuError,
@@ -2714,11 +2734,17 @@ async function init(){
         controls.rebindCanvas?.(view)
       }
       const airspace=await loadMainThreadAirspace()
-      game=await airspace(view,paths,progressFn,profiler,stageFn,{...engineOpts,enginePreference:fallbackEngine,useGpuHud:false,autoFit:autoFitProfile,onBeforeOptics:onMainBeforeOptics})
+      game=await airspace(view,paths,progressFn,profiler,stageFn,{...engineOpts,adapter:fallbackEngine==='webgpu'?probedAdapter:null,enginePreference:fallbackEngine,useGpuHud:false,autoFit:autoFitProfile,onBeforeOptics:onMainBeforeOptics})
     }
   }else{
     const airspace=await loadMainThreadAirspace()
-    game=await airspace(view,paths,progressFn,profiler,stageFn,{...engineOpts,onBeforeOptics:onMainBeforeOptics})
+    game=await airspace(view,paths,progressFn,profiler,stageFn,{...engineOpts,adapter:probedAdapter,onBeforeOptics:onMainBeforeOptics})
+  }
+  if(!game.isWebGPU&&!runtimeFallbackReason){
+    const engineReason=game.engineInfo?.fallbackReason||game.fallbackReason||''
+    const engineErr=game.engineInfo?.fallbackError||game.fallbackError||''
+    runtimeFallbackReason=engineReason||(autoFitProfile?.fallbackReason||'webgpu_fallback_unknown')
+    if(engineErr)recordRuntimeError(engineErr)
   }
   // Configure FrameProfiler & FreezeWatchdog to measure true presented render frames
   // (Offscreen Worker intervals when Worker is active; Main-Thread frames when direct).
@@ -2815,7 +2841,13 @@ async function init(){
         get workerFrameMs(){return 0},
         get workerP95Ms(){return 0},
         get workerMaxMs(){return 0},
-        get gpuDriverStalls50(){return profiler.gpuDriverStalls50}
+        get gpuDriverStalls50(){return profiler.gpuDriverStalls50},
+        get gpuErrors(){return base.gpuErrors||0},
+        get zeroSizeBuffers(){return base.zeroSizeBuffers||0},
+        get gpuDeviceLost(){return base.gpuDeviceLost||''},
+        get lastGpuError(){return base.lastGpuError||''},
+        get fallbackReason(){return runtimeFallbackReason||base.fallbackReason||autoFitProfile?.fallbackReason||''},
+        get fallbackError(){return base.fallbackError||''}
       }
     }
   }

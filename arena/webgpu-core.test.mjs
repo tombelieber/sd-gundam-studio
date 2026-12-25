@@ -1201,3 +1201,185 @@ test('suit.setEnemy swaps cached faction materials in O(1) without dispose, and 
     clearTslRuntime()
   }
 })
+
+test('createArenaRenderer eliminates duplicate requestAdapter probes, preserves low-power, and reports structured fallbackReason', async () => {
+  clearTslRuntime()
+  const canvas = { getContext: () => ({ getContextAttributes: () => ({ desynchronized: false }) }) }
+  class FakeGL {
+    constructor(opts) { this.opts = opts; this.debug = { checkShaderErrors: true }; this.shadowMap = {}; this.userData = {} }
+    dispose() {}
+  }
+  class FakeWebGPU {
+    constructor(opts) {
+      this.opts = opts
+      this.isWebGPURenderer = true
+      this.backend = { isWebGPUBackend: true }
+      this.debug = { checkShaderErrors: true }
+      this.shadowMap = { autoUpdate: true }
+      this.userData = {}
+    }
+    async init() {}
+    dispose() {}
+  }
+
+  const origNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const origWarn = console.warn
+  const warnings = []
+  console.warn = (...args) => warnings.push(args.join(' '))
+  const setMockGpu = (gpu) => {
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: gpu === undefined ? {} : { gpu }
+    })
+  }
+
+  try {
+    // 1. skipAdapterProbe:true skips navigator.gpu.requestAdapter completely and preserves adapterInfo/tbdrFriendly
+    let probeCalls = 0
+    setMockGpu({
+      requestAdapter: async () => { probeCalls++; return { info: { vendor: 'other' } } }
+    })
+    const skipped = await createArenaRenderer(canvas, {
+      preference: 'auto',
+      skipAdapterProbe: true,
+      adapterInfo: { vendor: 'Apple', architecture: 'metal-3', device: 'M4', description: 'Apple M4' },
+      tslRuntime: REAL_RUNTIME,
+      webgpuRenderer: FakeWebGPU
+    })
+    assert.equal(probeCalls, 0, 'skipAdapterProbe:true must not re-call requestAdapter')
+    assert.equal(skipped.isWebGPU, true)
+    assert.equal(skipped.fallbackReason, '')
+    assert.equal(skipped.fallbackError, '')
+    assert.equal(skipped.adapterInfo?.vendor, 'Apple')
+    assert.equal(skipped.renderer.userData.tbdrFriendly, true)
+    skipped.dispose()
+
+    // 2. Preserves low-power preference when probing
+    const seenPrefs = []
+    setMockGpu({
+      requestAdapter: async (req) => { seenPrefs.push(req?.powerPreference); return null }
+    })
+    const lowRes = await createArenaRenderer(canvas, {
+      preference: 'auto',
+      powerPreference: 'low-power',
+      webglRenderer: FakeGL
+    })
+    assert.equal(seenPrefs[0], 'low-power')
+    assert.equal(lowRes.backend, 'webgl2')
+    assert.equal(lowRes.fallbackReason, 'adapter_null')
+    lowRes.dispose()
+
+    // 3. no_webgpu_api
+    setMockGpu(undefined)
+    const noGpu = await createArenaRenderer(canvas, { preference: 'auto', webglRenderer: FakeGL })
+    assert.equal(noGpu.fallbackReason, 'no_webgpu_api')
+    noGpu.dispose()
+
+    // 4. adapter_timeout
+    setMockGpu({ requestAdapter: () => new Promise(() => {}) })
+    const timeoutRes = await createArenaRenderer(canvas, {
+      preference: 'auto',
+      adapterTimeoutMs: 15,
+      webglRenderer: FakeGL
+    })
+    assert.equal(timeoutRes.fallbackReason, 'adapter_timeout')
+    assert.match(timeoutRes.fallbackError, /timeout/i)
+    timeoutRes.dispose()
+
+    // 5. adapter_error
+    setMockGpu({ requestAdapter: async () => { throw new Error('GPU blocklisted') } })
+    const errRes = await createArenaRenderer(canvas, { preference: 'auto', webglRenderer: FakeGL })
+    assert.equal(errRes.fallbackReason, 'adapter_error')
+    assert.match(errRes.fallbackError, /GPU blocklisted/)
+    errRes.dispose()
+
+    // 6. init_timeout
+    class SlowInitWebGPU extends FakeWebGPU {
+      async init() { return new Promise(() => {}) }
+    }
+    const initTimeout = await createArenaRenderer(canvas, {
+      preference: 'webgpu',
+      skipAdapterProbe: true,
+      initTimeoutMs: 15,
+      tslRuntime: REAL_RUNTIME,
+      webgpuRenderer: SlowInitWebGPU,
+      webglRenderer: FakeGL
+    })
+    assert.equal(initTimeout.backend, 'webgl2')
+    assert.equal(initTimeout.degraded, true)
+    assert.equal(initTimeout.fallbackReason, 'init_timeout')
+    assert.match(initTimeout.fallbackError, /init timeout/i)
+    initTimeout.dispose()
+
+    // 7. init_error
+    class ThrowInitWebGPU extends FakeWebGPU {
+      async init() { throw new Error('Device creation failed') }
+    }
+    const initErr = await createArenaRenderer(canvas, {
+      preference: 'webgpu',
+      skipAdapterProbe: true,
+      tslRuntime: REAL_RUNTIME,
+      webgpuRenderer: ThrowInitWebGPU,
+      webglRenderer: FakeGL
+    })
+    assert.equal(initErr.fallbackReason, 'init_error')
+    assert.match(initErr.fallbackError, /Device creation failed/)
+    initErr.dispose()
+
+    // 8. non_webgpu_backend
+    class WrongBackendWebGPU {
+      constructor() { this.backend = { isWebGPUBackend: false }; this.userData = {} }
+      async init() {}
+      dispose() {}
+    }
+    setMockGpu({ requestAdapter: async () => ({ info: {} }) })
+    // Explicit webgpu check without webgpuRenderer override uses realWebGPU branch
+    const prevErr = warnings.length
+    assert.ok(prevErr > 0, 'fallback reasons must be logged via console.warn, never silently swallowed')
+    // Trigger non_webgpu_backend by providing a tslRuntime whose WebGPURenderer has non-WebGPU backend
+    const wrongRt = { ...REAL_RUNTIME, WebGPU: { ...REAL_RUNTIME.WebGPU, WebGPURenderer: WrongBackendWebGPU } }
+    const wrongBackend = await createArenaRenderer(canvas, {
+      preference: 'webgpu',
+      skipAdapterProbe: true,
+      tslRuntime: wrongRt,
+      webglRenderer: FakeGL
+    })
+    assert.equal(wrongBackend.fallbackReason, 'non_webgpu_backend')
+    wrongBackend.dispose()
+
+    // 9. Explicit webgl2 has empty fallbackReason and degraded:false
+    const explicitGl = await createArenaRenderer(canvas, { preference: 'webgl2', webglRenderer: FakeGL })
+    assert.equal(explicitGl.degraded, false)
+    assert.equal(explicitGl.fallbackReason, '')
+    explicitGl.dispose()
+
+    // 10. Single adapter -> requestDevice passed via parameters.device (0 extra requestAdapter calls)
+    let adapterCalls = 0
+    let deviceReq = null
+    const fakeDevice = { addEventListener() {}, destroy() {} }
+    const preprobedAdapter = {
+      info: { vendor: 'Apple', architecture: 'metal-3' },
+      features: new Set(['texture-compression-astc', 'shader-f16', 'unknown-experimental-feature']),
+      async requestDevice(desc) {
+        deviceReq = desc
+        return fakeDevice
+      }
+    }
+    setMockGpu({ requestAdapter: async () => { adapterCalls++; return preprobedAdapter } })
+    const devRes = await createArenaRenderer(canvas, {
+      preference: 'auto',
+      adapter: preprobedAdapter,
+      tslRuntime: REAL_RUNTIME,
+      webgpuRenderer: FakeWebGPU
+    })
+    assert.equal(adapterCalls, 0, 'preprobed adapter must skip navigator.gpu.requestAdapter completely')
+    assert.equal(devRes.renderer.opts.device, fakeDevice, 'single GPUDevice must be forwarded via parameters.device')
+    assert.deepEqual(deviceReq.requiredFeatures, ['texture-compression-astc', 'shader-f16'])
+    devRes.dispose()
+  } finally {
+    console.warn = origWarn
+    if (origNavDesc) Object.defineProperty(globalThis, 'navigator', origNavDesc)
+    else delete globalThis.navigator
+    clearTslRuntime()
+  }
+})

@@ -254,6 +254,15 @@ test('canUseRenderWorker enforces WebGPU/worker/query/lowGpu/canvas eligibility 
   const spyCanvas = { transferControlToOffscreen: () => { transferred = true; return {} } }
   assert.equal(await canUseRenderWorker(spyCanvas, { ...base, gpu: { requestAdapter: async () => null } }), false)
   assert.equal(transferred, false)
+
+  // Verify worker client forwards skipAdapterProbe/adapterInfo and exposes fallbackReason/fallbackError.
+  const clientSrc = fs.readFileSync(path.join(__dirname, 'render-worker-client.mjs'), 'utf8')
+  const entrySrc = fs.readFileSync(path.join(__dirname, 'render-worker-entry.mjs'), 'utf8')
+  assert.match(clientSrc, /skipAdapterProbe:\s*Boolean\(options\.skipAdapterProbe\)/)
+  assert.match(clientSrc, /adapterInfo:\s*options\.adapterInfo\s*\|\|\s*null/)
+  assert.match(clientSrc, /get fallbackReason\(\)/)
+  assert.match(entrySrc, /skipAdapterProbe:\s*Boolean\(msg\.skipAdapterProbe\)/)
+  assert.match(entrySrc, /fallbackReason:\s*eng\?\.fallbackReason\s*\|\|\s*''/)
 })
 
 test('Worker DOM shims provide style, clientWidth, clientHeight, matchMedia, and canvas creation', () => {

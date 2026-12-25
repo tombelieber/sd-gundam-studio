@@ -378,10 +378,13 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     coarseMobile,
     lowGpu,
     preference:options?.enginePreference,
+    skipAdapterProbe:Boolean(options?.skipAdapterProbe),
+    adapter:options?.adapter||null,
+    adapterInfo:options?.adapterInfo||null,
     onGpuError:options?.onGpuError,
     search:typeof options?.search==='string'?options.search:(typeof location==='object'?location.search:'')
   })
-  const {renderer,degraded,desynchronized,isWebGPU,backend}=arenaBackend
+  const {renderer,degraded,desynchronized,isWebGPU,backend,fallbackReason='',fallbackError=''}=arenaBackend
   const prefetchAwareFetch=(url,init)=>{
     const hit=prefetchedKtx2.get(url)
     if(hit){
@@ -1608,12 +1611,14 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     get zeroSizeBuffers(){return arenaBackend.gpuDiagnostics?.zeroSizeBufferAttempts||0},
     get gpuDeviceLost(){return arenaBackend.gpuDiagnostics?.deviceLost||''},
     get lastGpuError(){return arenaBackend.gpuDiagnostics?.lastError||''},
+    get fallbackReason(){return fallbackReason},
+    get fallbackError(){return fallbackError},
     get autoFit(){return autoFitMeta}
   }
   if(typeof window==='object'&&window)window.__arenaEngine=engineInfo
   return {draw,reset,recoverContext,dispose,prepareFlight,prepareFlightAsync,track,angles,resize,quality,scene,camera,get photo(){return hills},cycle:flight.cycle,renderer,degraded,
     ensureUnit:unitLoader.ensureUnit,getUnitAsset:unitLoader.getUnitAsset,unitLoader,
-    backend,isWebGPU,optics,computeFx,engineInfo,
+    backend,isWebGPU,fallbackReason,fallbackError,optics,computeFx,engineInfo,
     pendingUploads:pacer.pendingCount,noteEvent:pacer.noteEvent,
     get drsScale(){return drs.scale},get drsTargetHz(){return drs.targetHz},
     get drsMaxTargetHz(){return drs.maxTargetHz},setMaxTargetHz(hz){return drs.setMaxTargetHz(hz)},

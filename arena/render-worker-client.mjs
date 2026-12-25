@@ -230,6 +230,8 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     zeroSizeBuffers: 0,
     gpuDeviceLost: '',
     lastGpuError: '',
+    fallbackReason: '',
+    fallbackError: '',
   }
   let autoFitMeta = options.autoFit || null
   let gpuHudOverride = null
@@ -332,6 +334,8 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     get zeroSizeBuffers() { return workerMeta.zeroSizeBuffers || 0 },
     get gpuDeviceLost() { return workerMeta.gpuDeviceLost || '' },
     get lastGpuError() { return workerMeta.lastGpuError || '' },
+    get fallbackReason() { return workerMeta.fallbackReason || '' },
+    get fallbackError() { return workerMeta.fallbackError || '' },
   }
   let ios120ActiveFn = null
   let pendingHudMeta = null
@@ -575,6 +579,8 @@ export async function createRenderWorkerGame(canvas, paths, progress, profiler =
     maxDpr: Number.isFinite(options.maxDpr) ? options.maxDpr : (options.coarseMobile ? 1.5 : 2.0),
     qualityCap: Number.isFinite(options.qualityCap) ? options.qualityCap : 2,
     enginePreference: options.enginePreference,
+    skipAdapterProbe: Boolean(options.skipAdapterProbe),
+    adapterInfo: options.adapterInfo || null,
     maxTargetHz: options.maxTargetHz || 240,
     search: parseQuery(options.search),
     lang: options.lang || globalThis.document?.documentElement?.lang || 'en',
