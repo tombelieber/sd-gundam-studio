@@ -199,7 +199,7 @@ const browserSplitPlugin={
 }
 const bundle=await build({
   ...common,
-  entryPoints:{boot:'arena/boot.mjs',renderWorker:'arena/render-worker-entry.mjs',ktx2Worker:'arena/ktx2-worker-entry.mjs'},
+  entryPoints:{boot:'arena/boot.mjs',renderWorker:'arena/render-worker-entry.mjs',ktx2Worker:'arena/ktx2-worker-entry.mjs',canyonWorklet:'arena/audio-canyon-worklet.mjs'},
   platform:'browser',
   splitting:true,
   outdir:'out',
@@ -238,6 +238,9 @@ paths.renderWorker='/sortie/'+nameMap.get(path.basename(workerOutKey))
 const ktx2WorkerOutKey=Object.keys(outputs).find(k=>outputs[k].entryPoint==='arena/ktx2-worker-entry.mjs')
 if(!ktx2WorkerOutKey)throw Error('Missing ktx2 worker entry chunk')
 paths.ktx2Worker='/sortie/'+nameMap.get(path.basename(ktx2WorkerOutKey))
+const canyonWorkletOutKey=Object.keys(outputs).find(k=>outputs[k].entryPoint==='arena/audio-canyon-worklet.mjs')
+if(!canyonWorkletOutKey)throw Error('Missing canyon worklet entry chunk')
+paths.canyonWorklet='/sortie/'+nameMap.get(path.basename(canyonWorkletOutKey))
 const mainOutKey=Object.keys(outputs).find(k=>{
   const inputs=outputs[k].inputs||{}
   return Object.keys(inputs).some(i=>i.endsWith('arena/main.mjs'))

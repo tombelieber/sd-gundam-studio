@@ -9,6 +9,7 @@ import { fallingSurvey } from './survey-fall.mjs'
 import { limitDistrictDraw } from './survey-range.mjs'
 import { upgradeGeometryForWebGPU } from './tsl-helpers.mjs'
 import { recordTextureVram } from './texture-memory.mjs'
+import { HIZ_FLAG_LANDMARK, createHiZCuller } from './gpu-hiz-cull.mjs'
 
 const REACH = [0, 42, 118]
 const MOBILE_BASE_REACH = [55, 80, 140]
@@ -78,7 +79,9 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
   })
   const evict=item=>release(item,released.invalidate,pacer)
   const lifecycle = new AbortController()
-  const view = new Frustum(), matrix = new Matrix4()
+  const view = new Frustum(), matrix = new Matrix4(), camFwd = new Vector3()
+  const hiz = createHiZCuller({ maxInstances: 128, deviceOrRenderer: options?.renderer ?? null })
+  const hizVis = new Uint8Array(64)
   const baseLoadOpts = isWebGPU ? { noMipmaps: true } : null
   let quality = 0, pending = null, inClash = false
   let protoMat = null, protoDepthMat = null, protoDummyMap = null, sharedShadowNodes = null, shadowCache = null
@@ -506,6 +509,25 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
     if (camera.isCamera) {
       matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
       view.setFromProjectionMatrix(matrix, camera.coordinateSystem)
+      camera.getWorldDirection(camFwd)
+      hiz.beginFrame(matrix.elements, camFwd.x, camFwd.y, camFwd.z)
+      // Rasterize conservative inner opaque cores of close non-peak districts as occluders.
+      for (let i = 0; i < districts.length; ++i) {
+        const it = districts[i]
+        if (!it.base || !it.baseReady || (it.region.flightOnly && !it.owner)) continue
+        const dOcc = it.box.distanceToPoint(camera.position)
+        if (dOcc > 120 || dOcc < 8) continue
+        const b = it.box
+        const cx = (b.min.x + b.max.x) * 0.5
+        const cz = (b.min.z + b.max.z) * 0.5
+        const hx = (b.max.x - b.min.x) * 0.36
+        const hz = (b.max.z - b.min.z) * 0.36
+        const topY = b.min.y + (b.max.y - b.min.y) * 0.8
+        if (hx > 1 && hz > 1 && topY > b.min.y + 4) {
+          hiz.rasterizeOccluderBox(cx - hx, b.min.y, cz - hz, cx + hx, topY, cz + hz)
+        }
+      }
+      hiz.buildPyramid()
     }
     const baseReachTable = webgpuMobile ? WEBGPU_MOBILE_BASE_REACH : MOBILE_BASE_REACH
     const baseReach = coarseMobile ? (baseReachTable[quality] ?? 0) : Infinity
@@ -518,6 +540,15 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       const shadowAnchor = pilot && Number.isFinite(pilot.x) ? pilot : camera.position
       const inShadowReach = quality === 2 && item.box.distanceToPoint(shadowAnchor) < 95
       const visible = !camera.isCamera || view.intersectsBox(item.box)
+      // Evaluate conservative Hi-Z visibility for distant non-detail districts only,
+      // keeping all near, active-detail, and flight-only peak districts always visible.
+      if (camera.isCamera && item.base && item.baseReady && !item.detail && !item.region.flightOnly && distance > 140) {
+        const b = item.box
+        hiz.setInstance(i, b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z, HIZ_FLAG_LANDMARK, distance)
+      } else if (camera.isCamera && i < 64) {
+        // Near / detail / peak districts stay fail-open visible with reset hysteresis.
+        hiz.setInstance(i, 0, -1000, 0, 0, -1000, 0, 0, distance)
+      }
       item.distance = distance
       item.score = distance + (visible ? 0 : 180)
       if (item.region.flightOnly && !flightDistrict(item, state?.clash ? null : state?.airspace, distance, pilot, camera.position)) continue
@@ -580,6 +611,15 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
         if (!worst || item.distance > worst.distance || (item.distance === worst.distance && item.score > worst.score)) worst = item
       }
     }
+    if (camera.isCamera) {
+      hiz.cullBatch(Math.min(districts.length, 64), hizVis)
+      for (let i = 0; i < districts.length && i < 64; ++i) {
+        const item = districts[i]
+        if (!item.base || !item.baseReady || item.detail || item.region.flightOnly || item.distance <= 140) continue
+        const wantVis = hizVis[i] !== 0
+        if (item.base.visible !== wantVis) item.base.visible = wantVis
+      }
+    }
     if (nextBase && !nextBase.fetching) {
       const controller = new AbortController()
       nextBase.fetching = controller
@@ -632,12 +672,17 @@ export function surveyDistricts(scene, paths, onReady, shared, load = fetchSurve
       detailBudget,
       pending: Boolean(pending),
       activeDetailIds: items.filter(d => d.tier === 'detail').map(d => d.id),
+      hiz: hiz.inspect(),
       districts: items
     }
   }
-  if (scene?.userData) scene.userData.surveyDistricts = { inspect }
+  if (scene?.userData) {
+    scene.userData.surveyDistricts = { inspect }
+    scene.userData.hizCuller = hiz
+  }
   function dispose() {
     if (scene?.userData?.surveyDistricts?.inspect === inspect) delete scene.userData.surveyDistricts
+    if (scene?.userData?.hizCuller === hiz) delete scene.userData.hizCuller
     released.dispose()
     lifecycle.abort()
     pending?.abort()

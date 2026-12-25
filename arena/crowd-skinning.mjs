@@ -173,6 +173,16 @@ export function createCrowdSkinningManager(scene) {
     }
     const list = lodIdx === 1 ? entry.lod1 : entry.lod2
     if (list.length >= CROWD_MAX_INSTANCES) return false
+    // Optional conservative Hi-Z occlusion skip for distant mid-near crowd cohorts
+    // (fail-open whenever no culler is attached or camera guard band is active).
+    const hiz = scene?.userData?.hizCuller
+    if (hiz && rig.root?.position && hiz.maxInstances >= 128 && !hiz.guardActive) {
+      const rp = rig.root.position
+      const slotIdx = 64 + (rig.seat >= 0 ? (rig.seat & 63) : 0)
+      if (!hiz.cullInstance(slotIdx, rp.x - 2, rp.y, rp.z - 2, rp.x + 2, rp.y + 4, rp.z + 2, false)) {
+        return false
+      }
+    }
     if (!entry.active) {
       entry.active = true
       activeStaging.push(entry)

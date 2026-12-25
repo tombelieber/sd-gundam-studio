@@ -3,6 +3,7 @@ import { collapseAudioParams } from './audio-collapse.mjs'
 import { arsenal } from './arsenal.mjs'
 import { blocked, groundAt } from './map.mjs'
 import { MAX_DAMAGE_CHUNKS } from './destruction.mjs'
+import { CANYON_SPEED_OF_SOUND, computeDopplerRatio } from './audio-canyon-worklet.mjs'
 
 // Events contain an impact point. A muzzle should sound at the shooter;
 // an explosion at the victim; incoming damage should indicate the attacker.
@@ -50,10 +51,12 @@ export function passing(state, me, camera) {
   if (!source) return null
   if (blocked(center(me), center(source), 0, damage(state))) return null
   const {pan, distance} = hearing(source, me, camera)
-  const closing = ((source.x - me.x) * (me.vx - source.vx) +
-    (source.y - me.y) * (me.vy - source.vy) +
-    (source.z - me.z) * (me.vz - source.vz)) / Math.max(2, distance)
-  return {gain, pan, pitch: 1 + .32 * Math.tanh(closing / 34)}
+  // Physical radial velocity v_rel > 0 receding, < 0 approaching: f' = f * c / (c + v_rel), clamped 0.82..1.22.
+  const invD = 1 / Math.max(2, distance)
+  const vRel = ((source.x - me.x) * (source.vx - me.vx) +
+    (source.y - me.y) * (source.vy - me.vy) +
+    (source.z - me.z) * (source.vz - me.vz)) * invD
+  return {gain, pan, pitch: computeDopplerRatio(vRel, CANYON_SPEED_OF_SOUND)}
 }
 
 // A passing beam can be close to the pilot even when its muzzle is far
@@ -281,7 +284,17 @@ export function cues(mix) {
     if (type === 'podFire') {
       const {gain, pan, distance} = hearing(event, me, camera)
       if (distance <= 90) {
-        sound('remoteGun', id === me.id ? .22 : Math.max(.06, gain * .18), .08, pan * .85, drift(.08), id === me.id ? 'pilot' : 'field', 'podFire-' + (event.hand ?? id))
+        const owner = state.players[id]
+        const px = event.x ?? owner?.x ?? me.x
+        const py = event.y ?? owner?.y ?? me.y
+        const pz = event.z ?? owner?.z ?? me.z
+        const pvx = event.vx ?? owner?.vx ?? 0
+        const pvy = event.vy ?? owner?.vy ?? 0
+        const pvz = event.vz ?? owner?.vz ?? 0
+        const d = Math.max(1, distance)
+        const vRel = ((px - me.x) * (pvx - (me.vx || 0)) + (py - me.y) * (pvy - (me.vy || 0)) + (pz - me.z) * (pvz - (me.vz || 0))) / d
+        const doppler = computeDopplerRatio(vRel, CANYON_SPEED_OF_SOUND)
+        sound('remoteGun', id === me.id ? .22 : Math.max(.06, gain * .18), .08, pan * .85, doppler * drift(.04), id === me.id ? 'pilot' : 'field', 'podFire-' + (event.hand ?? id))
       }
       return
     }
@@ -372,7 +385,13 @@ export function cues(mix) {
       const closest = flyby(origin, event, me)
       if (closest) {
         const near = hearing(closest, me, camera)
-        sound('flyby', .27 - near.distance * .032, .22, near.pan, drift(.09), 'pilot')
+        const bdx = event.x - origin.x, bdy = event.y - (origin.y + 1.6), bdz = event.z - origin.z
+        const blen = Math.hypot(bdx, bdy, bdz) || 1
+        const bSpd = type === 'missile' ? 42 : CANYON_SPEED_OF_SOUND * 0.28
+        const vRel = ((closest.x - me.x) * (bdx / blen * bSpd - (me.vx || 0)) +
+          (closest.y - me.y) * (bdy / blen * bSpd - (me.vy || 0)) +
+          (closest.z - me.z) * (bdz / blen * bSpd - (me.vz || 0))) / Math.max(1, near.distance)
+        sound('flyby', .27 - near.distance * .032, .22, near.pan, computeDopplerRatio(vRel, CANYON_SPEED_OF_SOUND) * drift(.03), 'pilot')
       }
     }
     if (type === 'burst' && state.players[id]?.team !== me.team) {
@@ -462,6 +481,9 @@ export function cues(mix) {
       groundAt(me.x, me.z) === 0) {
       foot *= -1
       sound('step', .115, .255, foot * .24, drift(.074), 'pilot')
+    }
+    if (state.winner == null && me.hp > 0 && me.wallSkidScrape > 0.05 && now >= (due.get('wallSkid') ?? -1)) {
+      sound('chip', Math.min(.34, .12 + me.wallSkidScrape * .22), .14, 0, .78 * drift(.08), 'pilot', 'wallSkid')
     }
     if (state.overtime && !previous?.overtime) sound('overtime', .31, 1)
     if (state.winner != null && previous?.winner == null) {

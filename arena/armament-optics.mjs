@@ -12,6 +12,7 @@ import { railOptics } from './armament-optics-pulse.mjs'
 import { setRigCombatState } from './weapon-blend.mjs'
 import { obstruction } from './map.mjs'
 import { resolveRigJoints } from './unit-rig-adapter.mjs'
+import { createBounceLightCluster } from './survey-light.mjs'
 
 // The authored 8.215-unit silhouette is 3.22 units in the harbour. Preserve
 // Studio's light radii, colour profiles, per-side seeds and exposure order.
@@ -181,6 +182,8 @@ export function armamentOptics(scene,getPilot){
   const bladeTrack=swipeRibbon(T,scene)
   const guardPoint=V(),endPoint=V(),liveAnchor=V(),bladeBase=V(),bladeTip=V()
   const data=scene.userData.armamentLights=uniforms(cap)
+  const bounceLights=scene.userData.bounceLights||createBounceLightCluster()
+  scene.userData.bounceLights=bounceLights
   const remoteData=uniforms(remoteCap)
   const wingData=uniforms(wingCap)
   const color=spectrum(rig.group,data)
@@ -236,6 +239,7 @@ export function armamentOptics(scene,getPilot){
     trails.reset()
     podBeamFeed.reset()
     remoteSockets.clear()
+    bounceLights.clear()
     burstWingSeed=-1
     clearLights()
   }
@@ -655,6 +659,44 @@ export function armamentOptics(scene,getPilot){
     color.flush()
     remoteColor.flush()
     wingColor.flush()
+    // Populate fixed 4-slot dynamic local bounce lights from highest-energy active beams/bursts.
+    bounceLights.clear()
+    let bSlots=0
+    for(let i=0;i<cap&&bSlots<4;i++){
+      const band=columns[i]
+      if(!band?.visible)continue
+      const u=band.material?.uniforms
+      if(!u?.origin?.value||!u?.light?.value)continue
+      const energy=u.light.value.z||0
+      if(energy<=.12)continue
+      const c=u.tint?.value
+      const o=u.origin.value
+      bounceLights.setSlot(bSlots++,o.x,o.y,o.z,28+energy*14,c?c.x:.45,c?c.y:.85,c?c.z:1,Math.min(1.6,energy*.95))
+    }
+    for(let i=0;i<wingCap&&bSlots<4;i++){
+      const band=wingColumns[i]
+      if(!band?.visible)continue
+      const u=band.material?.uniforms
+      if(!u?.origin?.value||!u?.light?.value)continue
+      const energy=u.light.value.z||0
+      if(energy<=.18)continue
+      const c=u.edge?.value
+      const o=u.origin.value
+      bounceLights.setSlot(bSlots++,o.x,o.y,o.z,24+energy*10,c?c.x:.28,c?c.y:.95,c?c.z:.68,Math.min(1.2,energy*.75))
+    }
+    if(bSlots<4){
+      for(let i=0;i<remoteCap&&bSlots<4;i++){
+        const band=remoteColumns[i]
+        if(!band?.visible)continue
+        const u=band.material?.uniforms
+        if(!u?.origin?.value||!u?.light?.value)continue
+        const energy=u.light.value.z||0
+        if(energy<=.2)continue
+        const c=u.edge?.value
+        const o=u.origin.value
+        bounceLights.setSlot(bSlots++,o.x,o.y,o.z,22+energy*8,c?c.x:.38,c?c.y:.82,c?c.z:1,Math.min(1.0,energy*.65))
+      }
+    }
     if(reduced){
       ink.visible=false
       remoteInk.visible=false

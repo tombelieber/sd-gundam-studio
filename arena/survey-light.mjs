@@ -22,6 +22,55 @@ const varying = /* glsl */`
   varying vec3 vSurveyFace;
 `
 
+// Pre-allocated 4-slot local high-energy bounce light cluster (beam clashes,
+// Wings of Light bursts, tower explosions). Zero BindGroup churn, zero recompiles.
+export const BOUNCE_LIGHT_SLOTS = 4
+
+export function createBounceLightCluster() {
+  const posRadius = [new Vector4(), new Vector4(), new Vector4(), new Vector4()]
+  const colorIntensity = [new Vector4(), new Vector4(), new Vector4(), new Vector4()]
+  const cluster = {
+    count: 0,
+    posRadius,
+    colorIntensity,
+    clear() {
+      cluster.count = 0
+      for (let i = 0; i < BOUNCE_LIGHT_SLOTS; i++) {
+        posRadius[i].set(0, 0, 0, 0)
+        colorIntensity[i].set(0, 0, 0, 0)
+      }
+    },
+    push(x, y, z, radius, r, g, b, intensity) {
+      if (!(radius > 0 && intensity > 0)) return false
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return false
+      let slot = cluster.count
+      if (slot >= BOUNCE_LIGHT_SLOTS) {
+        // Evict weakest slot so explosions/Full Burst never lose lighting priority.
+        let weakest = 0
+        let weakScore = colorIntensity[0].w * posRadius[0].w
+        for (let i = 1; i < BOUNCE_LIGHT_SLOTS; i++) {
+          const s = colorIntensity[i].w * posRadius[i].w
+          if (s < weakScore) { weakScore = s; weakest = i }
+        }
+        if (intensity * radius <= weakScore) return false
+        slot = weakest
+      } else {
+        cluster.count = slot + 1
+      }
+      posRadius[slot].set(x, y, z, radius)
+      colorIntensity[slot].set(r, g, b, intensity)
+      return true
+    },
+    setSlot(i, x, y, z, radius, r, g, b, intensity) {
+      if (i < 0 || i >= BOUNCE_LIGHT_SLOTS) return
+      posRadius[i].set(x, y, z, radius)
+      colorIntensity[i].set(r, g, b, intensity)
+      if (radius > 0 && intensity > 0 && i + 1 > cluster.count) cluster.count = i + 1
+    },
+  }
+  return cluster
+}
+
 const inputs = /* glsl */`
   uniform sampler2D harbourSky;
   uniform bool sampleSky;
@@ -30,6 +79,28 @@ const inputs = /* glsl */`
   uniform float detailLevel;
   uniform float drift;
   uniform float programmeTime;
+  uniform int bounceCount;
+  uniform vec4 bouncePos[4];
+  uniform vec4 bounceCol[4];
+  vec3 evalBounceLights(vec3 pos, vec3 n, vec3 albedo) {
+    if (bounceCount <= 0) return vec3(0.);
+    vec3 acc = vec3(0.);
+    for (int i = 0; i < 4; i++) {
+      if (i >= bounceCount) break;
+      vec4 pr = bouncePos[i];
+      if (pr.w <= 0.) continue;
+      vec3 toL = pr.xyz - pos;
+      float d2 = dot(toL, toL);
+      float r2 = max(pr.w * pr.w, 1e-4);
+      if (d2 >= r2) continue;
+      float t = max(0., 1. - d2 / r2);
+      float invD = inversesqrt(max(d2, 1e-4));
+      float ndl = max(0.2, dot(n, toL * invD));
+      float att = (t * t) / (1. + d2 * 0.04);
+      acc += bounceCol[i].rgb * (ndl * att * bounceCol[i].w);
+    }
+    return acc * (albedo + vec3(0.18));
+  }
   float hash21(vec2 p) {
     vec3 r = fract(p.xyx * vec3(.1031, .1030, .0973));
     r += dot(r, r.yzx + 33.33);
@@ -417,7 +488,10 @@ export function districtWeather(shared, options = null) {
     drift: shared?.drift ?? { value: 0 },
     programmeTime: { value: 0 },
     climate: { value: new Vector4() },
-    mobileDiet: { value: coarseMobile && ((shared?.detailLevel?.value ?? 0) <= 1) ? 1 : 0 }
+    mobileDiet: { value: coarseMobile && ((shared?.detailLevel?.value ?? 0) <= 1) ? 1 : 0 },
+    bounceCount: { value: 0 },
+    bouncePos: { value: [new Vector4(), new Vector4(), new Vector4(), new Vector4()] },
+    bounceCol: { value: [new Vector4(), new Vector4(), new Vector4(), new Vector4()] }
   }
   if (interiors) Object.assign(uniforms, { rooms: shared.rooms, district: shared.district })
   if (lots) Object.assign(uniforms, {
@@ -442,6 +516,18 @@ export function districtWeather(shared, options = null) {
     if (weather?.sun) uniforms.districtSun.value.copy(weather.sun)
     uniforms.climate.value.set(weather?.cloud ?? 0, weather?.night ?? 0,
       weather?.lightning ?? 0, weather?.wet ?? 0)
+    const bounce = scene?.userData?.bounceLights
+    const nextCount = bounce ? Math.min(BOUNCE_LIGHT_SLOTS, Math.max(0, bounce.count | 0)) : 0
+    uniforms.bounceCount.value = nextCount
+    for (let i = 0; i < BOUNCE_LIGHT_SLOTS; i++) {
+      if (i < nextCount && bounce.posRadius?.[i] && bounce.colorIntensity?.[i]) {
+        uniforms.bouncePos.value[i].copy(bounce.posRadius[i])
+        uniforms.bounceCol.value[i].copy(bounce.colorIntensity[i])
+      } else {
+        uniforms.bouncePos.value[i].set(0, 0, 0, 0)
+        uniforms.bounceCol.value[i].set(0, 0, 0, 0)
+      }
+    }
     syncTslUniforms()
   }
 
@@ -489,6 +575,26 @@ export function districtWeather(shared, options = null) {
       const uMobileDiet = uSync(uniforms.mobileDiet, coarseMobile ? 1 : 0)
       const uSampleSky = TSL.uniform(uniforms.sampleSky.value ? 1 : 0)
       tslSyncs.push(() => { uSampleSky.value = uniforms.sampleSky.value ? 1 : 0 })
+      const uBounceCount = TSL.uniform(uniforms.bounceCount.value | 0)
+      const uBouncePos0 = TSL.uniform(uniforms.bouncePos.value[0])
+      const uBouncePos1 = TSL.uniform(uniforms.bouncePos.value[1])
+      const uBouncePos2 = TSL.uniform(uniforms.bouncePos.value[2])
+      const uBouncePos3 = TSL.uniform(uniforms.bouncePos.value[3])
+      const uBounceCol0 = TSL.uniform(uniforms.bounceCol.value[0])
+      const uBounceCol1 = TSL.uniform(uniforms.bounceCol.value[1])
+      const uBounceCol2 = TSL.uniform(uniforms.bounceCol.value[2])
+      const uBounceCol3 = TSL.uniform(uniforms.bounceCol.value[3])
+      tslSyncs.push(() => {
+        uBounceCount.value = uniforms.bounceCount.value | 0
+        uBouncePos0.value = uniforms.bouncePos.value[0]
+        uBouncePos1.value = uniforms.bouncePos.value[1]
+        uBouncePos2.value = uniforms.bouncePos.value[2]
+        uBouncePos3.value = uniforms.bouncePos.value[3]
+        uBounceCol0.value = uniforms.bounceCol.value[0]
+        uBounceCol1.value = uniforms.bounceCol.value[1]
+        uBounceCol2.value = uniforms.bounceCol.value[2]
+        uBounceCol3.value = uniforms.bounceCol.value[3]
+      })
       const uSky = texSync(uniforms.harbourSky)
       const uDistrict = interiors ? texSync(uniforms.district) : null
       const uRooms = interiors ? texSync(uniforms.rooms) : null
@@ -1556,6 +1662,26 @@ export function districtWeather(shared, options = null) {
             })
           })
         })
+        // Fixed 4-slot dynamic beam/explosion bounce light cluster.
+        // Short-circuits completely via TSL.If(uBounceCount > 0) when idle (0 ALU, 0 BindGroup churn).
+        TSL.If(uBounceCount.greaterThan(0).and(frontF.greaterThan(0.5)), () => {
+          const bAcc = TSL.vec3(0).toVar()
+          const evalSlot = (pr, ci) => {
+            const toL = pr.xyz.sub(ptV)
+            const d2 = TSL.dot(toL, toL)
+            const r2 = TSL.max(pr.w.mul(pr.w), 1e-4)
+            const tW = TSL.max(0.0, TSL.float(1.0).sub(d2.div(r2)))
+            const invD = TSL.inversesqrt(TSL.max(d2, 1e-4))
+            const ndl = TSL.max(0.2, TSL.dot(n, toL.mul(invD)))
+            const att = tW.mul(tW).div(TSL.float(1.0).add(d2.mul(0.04))).mul(TSL.step(0.001, pr.w))
+            bAcc.addAssign(ci.xyz.mul(ndl.mul(att).mul(ci.w)))
+          }
+          evalSlot(uBouncePos0, uBounceCol0)
+          TSL.If(uBounceCount.greaterThan(1), () => { evalSlot(uBouncePos1, uBounceCol1) })
+          TSL.If(uBounceCount.greaterThan(2), () => { evalSlot(uBouncePos2, uBounceCol2) })
+          TSL.If(uBounceCount.greaterThan(3), () => { evalSlot(uBouncePos3, uBounceCol3) })
+          em.addAssign(bAcc.mul(albedo.add(0.18)))
+        })
         return TSL.mat3(TSL.max(col, TSL.vec3(0)), TSL.max(em, TSL.vec3(0)), TSL.vec3(samp.a, 0, 0))
       }, {
         name: 'slEval', type: 'mat3',
@@ -1637,6 +1763,7 @@ export function districtWeather(shared, options = null) {
         vec3 pixelFootprint = fwidth(vPoint);
         /* before facade lighting */
         outgoingLight = weathered(outgoingLight, diffuseColor.rgb, inverseTransformDirection(normal, viewMatrix),texels,pixelFootprint);
+        if (bounceCount > 0 && gl_FrontFacing) outgoingLight += evalBounceLights(vPoint, inverseTransformDirection(normal, viewMatrix), diffuseColor.rgb);
         #include <opaque_fragment>
       `)
     }

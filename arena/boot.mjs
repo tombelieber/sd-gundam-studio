@@ -27,6 +27,7 @@ function showBootFailure(err) {
 
 const pathsNode = document.getElementById('paths')
 const paths = pathsNode ? JSON.parse(pathsNode.textContent || '{}') : {}
+globalThis.__ARENA_ASSET_PATHS__ = paths
 const activeLang = document.documentElement.lang || 'en'
 
 Promise.all([

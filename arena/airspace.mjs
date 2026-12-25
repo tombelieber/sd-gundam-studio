@@ -624,7 +624,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     if (id === 17) streets.surveyPeak(visible)
     if (id === 17 || id === 19) relief.surveyPeak(visible, id)
     landmarks.onReady(id, visible)
-  },city.uniforms,undefined,pacer,{coarseMobile,isWebGPU})
+  },city.uniforms,undefined,pacer,{coarseMobile,isWebGPU,renderer})
   const relief=terrain(scene,hillsOrtho,{coarseMobile})
   await bootYield()
   const quays=shores(scene,groundOrtho)

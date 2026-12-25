@@ -358,7 +358,13 @@ function pilot(asset,enemy,coarseMobile=false){
     if(moving){
       motionOpts.hero=hero
       motionOpts.reduced=reduced
-      motion.update(p,state,poseDt,t,motionOpts)
+      const wallSkid=motion.update(p,state,poseDt,t,motionOpts)
+      if(hero)p.wallSkidScrape=wallSkid?.scrapeCue?wallSkid.intensity:0
+      if(wallSkid?.scrapeCue&&!reduced&&rig.root.parent?.userData?.damageVfxPool){
+        rig.root.parent.userData.damageVfxPool.spawnSpark(wallSkid.cx,wallSkid.cy,wallSkid.cz,'#ffd166',2)
+      }
+    }else if(hero&&p.wallSkidScrape){
+      p.wallSkidScrape=0
     }
     mat.emissive.setRGB(hit*.87+glow*.03,hit*.38+pulse*.052,glow*.09+(p.invuln||0)*.03+pulse*.14)
     const dmgState=computeDamageState(p.hp??p.maxHp??450,p.maxHp??450,asset?.spec?.damageModel)
@@ -366,10 +372,11 @@ function pilot(asset,enemy,coarseMobile=false){
     if(mat.userData.uInstCondition?.value){
       mat.userData.uInstCondition.value.set(Math.min(1,hit),wear,Math.min(1,glow+(p.overdrive>0?0.8:0)),p.cloaked?0.75:0)
     }
-    if(dmgState.sparks||dmgState.smoke){
+    const partSparkActive=(rig.mesh.userData?.gear?.partBreakSubtrees?.sparkTimer??0)>0
+    if(dmgState.sparks||dmgState.smoke||partSparkActive){
       damageVfxTimer-=dt
       if(damageVfxTimer<=0&&rig.root.parent?.userData?.damageVfxPool){
-        damageVfxTimer=0.14
+        damageVfxTimer=partSparkActive?0.09:0.14
         const poolVfx=rig.root.parent.userData.damageVfxPool
         const vents=asset?.spec?.sockets?.damageVents||['DamageVent0','DamageVent1']
         const ventNode=rig.byName[vents[0]]||rig.byName.Torso||rig.byName['ZGMF-X20A']
@@ -377,7 +384,7 @@ function pilot(asset,enemy,coarseMobile=false){
         const vy=ventNode?ventNode.matrixWorld.elements[13]:(p.y+1.8)
         const vz=ventNode?ventNode.matrixWorld.elements[14]:p.z
         const bind=resolveVfxBinding(asset?.spec,'damage')
-        if(dmgState.sparks)poolVfx.spawnSpark(vx,vy,vz,bind?.color||'#ffba52',2)
+        if(dmgState.sparks||partSparkActive)poolVfx.spawnSpark(vx,vy,vz,bind?.color||'#ffba52',partSparkActive?3:2)
         if(dmgState.smoke)poolVfx.spawnSmoke(vx,vy+0.25,vz,0.08)
       }
     }
