@@ -141,7 +141,7 @@ function buildEnamelTSL(enemy,coated,crowdOpts=null){
     normalize,reflect,sqrt,exp,abs,positionGeometry,normalGeometry,normalLocal,
     positionView,normalView,modelViewMatrix,select,color:tslColor
   }=TSL
-  const isCrowd=Boolean(crowdOpts&&crowdOpts.boneStorage&&crowdOpts.condStorage&&crowdOpts.emissiveSlotStorage)
+  const isCrowd=Boolean(crowdOpts&&crowdOpts.boneStorage&&(crowdOpts.metaStorage||(crowdOpts.condStorage&&crowdOpts.emissiveSlotStorage)))
   const effectiveCoated=Boolean(coated&&!isCrowd)
   const mat=createNodeMaterial('standard',{
     vertexColors:false,roughness:0.43,metalness:0.45,envMapIntensity:1.25
