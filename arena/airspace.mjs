@@ -511,7 +511,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   const unitLoader=createUnitLoader({
     rigUrls,
     models,
-    loadRig:(url,idx)=>retryLoad((signal,touchProgress)=>readRig(url,signal,touchProgress,{coarseMobile}),{...optionalRigOpts,tag:`rig${idx}`}),
+    loadRig:(url,idx)=>retryLoad((signal,touchProgress)=>readRig(url,signal,touchProgress,{coarseMobile,yieldFrame:true}),{...optionalRigOpts,tag:`rig${idx}`}),
     onUpgrade:mdl=>upgradeRigModel(mdl),
     onEvict:(id,asset)=>{
       try{fleet?.evictAsset?.(asset,id)}catch{}

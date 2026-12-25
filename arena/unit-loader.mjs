@@ -180,40 +180,33 @@ export function createUnitLoader({
         return Promise.resolve(null)
       }
     }
-    const promise = Promise.resolve()
-      .then(() => loadRig(url, id))
-      .then(asset => {
+    const needYield = queuedUpgrades > 0
+    queuedUpgrades++
+    const runLoadAndUpgrade = async () => {
+      try {
+        if (needYield) await new Promise(r => setTimeout(r, 16))
+        if (disposed) return null
+        const asset = await loadRig(url, id)
         if (disposed || !asset) return null
-        const needYield = queuedUpgrades > 0
-        queuedUpgrades++
-        const runUpgrade = async () => {
-          try {
-            if (needYield) await new Promise(r => setTimeout(r, 0))
-            if (disposed) return null
-            failedAt.delete(id)
-            overHardCooldownAt.delete(id)
-            if (typeof onUpgrade === 'function') onUpgrade(asset, id)
-            models[id] = asset
-            lastUsed.set(id, ++seq)
-            evictIfNeeded({ protectId: id })
-            notify(id, asset)
-            return asset
-          } finally {
-            queuedUpgrades = Math.max(0, queuedUpgrades - 1)
-          }
-        }
-        const next = upgradeTail.then(runUpgrade, runUpgrade)
-        upgradeTail = next.then(() => {}, () => {})
-        return next
-      })
-      .catch(error => {
+        failedAt.delete(id)
+        overHardCooldownAt.delete(id)
+        if (typeof onUpgrade === 'function') onUpgrade(asset, id)
+        models[id] = asset
+        lastUsed.set(id, ++seq)
+        evictIfNeeded({ protectId: id })
+        notify(id, asset)
+        return asset
+      } catch (error) {
         failedAt.set(id, Date.now())
         if (typeof onError === 'function') onError(id, error)
         return null
-      })
-      .finally(() => {
+      } finally {
+        queuedUpgrades = Math.max(0, queuedUpgrades - 1)
         inflight.delete(id)
-      })
+      }
+    }
+    const promise = upgradeTail.then(runLoadAndUpgrade, runLoadAndUpgrade)
+    upgradeTail = promise.then(() => {}, () => {})
     inflight.set(id, promise)
     return promise
   }

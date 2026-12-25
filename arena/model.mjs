@@ -16,6 +16,8 @@ installSkinnedMeshBoundsGuard(T.SkinnedMesh)
 
 export async function readRig(url, signal, onProgress = null, opts = null) {
   const skipLod0 = Boolean(opts?.coarseMobile)
+  const yieldFrame = Boolean(opts?.yieldFrame)
+  const nextMacrotask = () => new Promise(resolve => setTimeout(resolve, 0))
   const res = await fetch(url, signal ? { signal, priority: 'high' } : { priority: 'high' })
   if (!res.ok) throw Object.assign(Error(`Model unavailable (HTTP ${res.status})`), { status: res.status })
   onProgress?.()
@@ -75,6 +77,7 @@ export async function readRig(url, signal, onProgress = null, opts = null) {
     finish[c3 + 1] = paint[p6 + 4]
     finish[c3 + 2] = paint[p6 + 5]
   }
+  if (yieldFrame && !signal?.aborted) await nextMacrotask()
   const attrs={
     ...rigPaint(head,position,rig,paint),
     cavity:new T.BufferAttribute(cavity,1,true),
@@ -97,8 +100,10 @@ export async function readRig(url, signal, onProgress = null, opts = null) {
   const g1=makeGeo(s1), g2=makeGeo(s2), g3=makeGeo(s3)
   const g0=useLod1As0?g1:makeGeo(s0)
   const lod=[g0,g1,g2,g3]
+  if (yieldFrame && !signal?.aborted) await nextMacrotask()
   shareRigBounds(lod)
   upgradeRigAssetForWebGPU({lod})
+  if (yieldFrame && !signal?.aborted) await nextMacrotask()
   const poses={}
   for(const [name,pose] of Object.entries(head.poses)){
     poses[name]=pose.map(v=>({
