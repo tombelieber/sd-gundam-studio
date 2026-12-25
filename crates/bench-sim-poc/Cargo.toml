@@ -1,0 +1,21 @@
+[package]
+name = "bench-sim-poc"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "bench_sim_poc"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "bench_native"
+path = "src/bin/bench_native.rs"
+test = false
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
