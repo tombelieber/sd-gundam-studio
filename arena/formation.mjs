@@ -751,7 +751,7 @@ export function formation(scene,assets,options=null){
         else if(desktopLod2Used<4){minLod=2;desktopLod2Used++}
         else minLod=3
       }
-      const allowShadow=hero||rigShadowsUsed<(massiveCrowd?3:5)
+      const allowShadow=hero||rigShadowsUsed<(coarseMobile?2:(massiveCrowd?3:5))
       const lockedSkip=Boolean(massiveCrowd&&highHz&&shadowBusy&&p.id===me.target&&m.wasInitialized&&m.framesSincePose<1)
       const skipPose=lockedSkip||Boolean(crowded&&!hero&&p.id!==me.target&&visible&&m.wasInitialized&&!poseAllowed.has(p.id))
       m.step(p,state,events,dt,t,distance,quality,hero,menu,weather,reduced,visible,hero&&hideSelf,coarseMobile,fov,minLod,skipPose,allowShadow,eventsForSeat(p.id))
