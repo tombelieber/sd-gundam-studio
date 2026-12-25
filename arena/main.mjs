@@ -86,8 +86,9 @@ import {createAnalyticsClient,inAppPlatform,isAnalyticsQa,isInAppBrowser} from '
 import {preferences} from './options.mjs'
 import {decodeReplayContainer,isValidReplayCode,maybeGunzip,normalizeReplayCode,replayShareUrl} from './replay-format.mjs'
 import {saveRecentReplay} from './replay-ui.mjs'
-import {createKillCamCopyRow,createKillCamRing,decodeKillCamPayload,encodeKillCamUrl,exportKillCamMp4} from './killcam-highlight.mjs'
 import {androidChromeIntentUrl,copyTextWithFallback,playShareUrl} from './auth-ui-form.mjs'
+let killCamModP=null
+const loadKillCamMod=()=>(killCamModP??=import('./killcam-highlight.mjs'))
 import {isValidPlayableUnit,resolveUnitChassis} from './unit-kit-resolver.mjs'
 
 for(const type of ['gesturestart','gesturechange']){
@@ -108,7 +109,7 @@ const persistUnit=uid=>{
   return next
 }
 const sound=audio()
-const killCamRing=createKillCamRing()
+let killCamRing=null
 let killCamTick=0
 let view=el('space')
 const hudCanvas=el('hud')
@@ -1186,6 +1187,7 @@ function initReplayHud(createReplayHud){
   async onExportMp4(btn){
     if(!view)return
     try{
+      const {exportKillCamMp4}=await loadKillCamMod()
       const blob=await exportKillCamMp4({
         canvas:view,
         durationSec:Math.min(8,session?.replay?.durationSec||4),
@@ -1264,6 +1266,7 @@ async function openKillCam(encodedPayload){
   if(!game||!encodedPayload)return
   toast(t('Loading 3D Kill-Cam…','載入 3D 精彩重播中…'))
   try{
+    const {decodeKillCamPayload}=await loadKillCamMod()
     const decoded=await decodeKillCamPayload(encodedPayload)
     disconnect()
     game.reset()
@@ -1855,7 +1858,7 @@ function result(state,me){
       watchBtn.onclick=()=>openReplay(info.code)
       rr.append(label,copyBtn,watchBtn)
     }
-    if(killCamRing.frameCount>12){
+    if(killCamRing&&killCamRing.frameCount>12){
       hasContent=true
       const kcBytes=killCamRing.exportBytes()
       const kcWrap=document.createElement('div')
@@ -1870,6 +1873,7 @@ function result(state,me){
       mp4Btn.textContent=t('Export .mp4','匯出 .mp4')
       mp4Btn.onclick=async()=>{
         try{
+          const {exportKillCamMp4}=await loadKillCamMod()
           const blob=await exportKillCamMp4({canvas:view,durationSec:4,fps:60,button:mp4Btn})
           const a=document.createElement('a')
           a.href=URL.createObjectURL(blob)
@@ -1884,17 +1888,19 @@ function result(state,me){
       kcActions.append(watchKcBtn,mp4Btn)
       kcWrap.append(kcActions)
       rr.append(kcWrap)
-      encodeKillCamUrl(kcBytes,location.origin).then(res=>{
-        if(res.needsFallback&&info?.code){
-          const row=createKillCamCopyRow(replayShareUrl(info.code),{label:t('Copy Replay Link','複製重播連結'),toast})
-          kcWrap.append(row)
-          watchKcBtn.onclick=()=>openReplay(info.code)
-        }else{
-          const row=createKillCamCopyRow(res.url,{label:t('Copy 8s Kill-Cam Link','複製 8 秒精彩連結'),toast})
-          kcWrap.append(row)
-          watchKcBtn.onclick=()=>openKillCam(res.payload)
-        }
-      }).catch(()=>{})
+      loadKillCamMod().then(({encodeKillCamUrl,createKillCamCopyRow})=>
+        encodeKillCamUrl(kcBytes,location.origin).then(res=>{
+          if(res.needsFallback&&info?.code){
+            const row=createKillCamCopyRow(replayShareUrl(info.code),{label:t('Copy Replay Link','複製重播連結'),toast})
+            kcWrap.append(row)
+            watchKcBtn.onclick=()=>openReplay(info.code)
+          }else{
+            const row=createKillCamCopyRow(res.url,{label:t('Copy 8s Kill-Cam Link','複製 8 秒精彩連結'),toast})
+            kcWrap.append(row)
+            watchKcBtn.onclick=()=>openKillCam(res.payload)
+          }
+        })
+      ).catch(()=>{})
     }
     rr.hidden=!hasContent
   }
@@ -2296,7 +2302,11 @@ function battle(dt,rawFrameMs=dt*1000){
   }
   const view=cur.shots?.sample(state,events)
   if(!cur.paused&&cur.mode!=='replay'){
-    killCamRing.recordTick(killCamTick++,state.players,events,me.id)
+    if(!killCamRing){
+      loadKillCamMod().then(({createKillCamRing})=>{if(!killCamRing)killCamRing=createKillCamRing()}).catch(()=>{})
+    }else{
+      killCamRing.recordTick(killCamTick++,state.players,events,me.id)
+    }
   }
   setCombat2FrameFn?.(view?.state??state,view?.fx??events)
   profiler.markPhase(0)

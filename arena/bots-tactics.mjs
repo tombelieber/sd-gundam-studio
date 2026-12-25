@@ -109,7 +109,10 @@ function charged(t, p, brain, linedUp, distance) {
 
 export function engage(t, p, brain, shot, linedUp, distance) {
   const plan = brain.tactics
-  evaluateProBotTactics(p, brain, linedUp, distance)
+  if (t >= (plan.nextProEval ?? 0)) {
+    evaluateProBotTactics(p, brain, linedUp, distance)
+    plan.nextProEval = t + 0.12
+  }
   const support = shot === 3 && p.role !== 0
   if (support || brain.covered || !brain.focus || p.shieldBroken || (p.shieldHp ?? 1) <= 0) plan.guard = 0
   if (plan.guard && t >= plan.raiseAt && t < plan.lowerAt && t >= plan.committed && linedUp) {

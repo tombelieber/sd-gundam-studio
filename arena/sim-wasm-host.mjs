@@ -112,8 +112,12 @@ function bindViews(wasm) {
   _u8 = new Uint8Array(buf)
 }
 
+let _unitTableBytesCache = null
+let _proBotWeightsBytesCache = null
+
 function loadEmbeddedUnits(ex) {
-  const uBytes = decodeB64ToUint8Array(UNIT_TABLE_B64)
+  const uBytes = _unitTableBytesCache || decodeB64ToUint8Array(UNIT_TABLE_B64)
+  if (!uBytes.byteLength) return
   const ptr = ex.sim_scratch_ptr(uBytes.byteLength)
   bindViews(ex)
   _u8.set(uBytes, ptr)
@@ -142,11 +146,11 @@ let _proBotOutView = null
 let _proBotBufRef = null
 
 function loadEmbeddedProBotWeights(ex) {
-  if (!PRO_BOT_WEIGHTS_B64 || typeof ex.sim_load_pro_bot_weights !== 'function') {
+  if (typeof ex.sim_load_pro_bot_weights !== 'function') {
     _proBotLoaded = false
     return false
   }
-  const bBytes = decodeB64ToUint8Array(PRO_BOT_WEIGHTS_B64)
+  const bBytes = _proBotWeightsBytesCache || decodeB64ToUint8Array(PRO_BOT_WEIGHTS_B64)
   if (!bBytes.byteLength) {
     _proBotLoaded = false
     return false
@@ -176,6 +180,7 @@ export function isProBotLoaded() {
  * Returns bitmask of PRO_BOT_FLAGS.
  */
 export function evalProBot(obs, out = null) {
+  if (!_wasm && !SIM_CORE_WASM_B64) return 0
   const ex = ensureSimWasmSync()
   if (!_proBotLoaded && !loadEmbeddedProBotWeights(ex)) return 0
   bindViews(ex)
@@ -235,6 +240,17 @@ export async function initSimWasm(urlOrBytes) {
       const view = urlOrBytes instanceof ArrayBuffer ? new Uint8Array(urlOrBytes) : new Uint8Array(urlOrBytes.buffer, urlOrBytes.byteOffset, urlOrBytes.byteLength)
       const { instance } = await WebAssembly.instantiate(view, {})
       return activateExports(instance.exports)
+    }
+    const assetPaths = globalThis.__ARENA_ASSET_PATHS__
+    if (typeof fetch === 'function' && assetPaths) {
+      await Promise.all([
+        (!UNIT_TABLE_B64 && !_unitTableBytesCache && assetPaths.unitTable)
+          ? fetch(assetPaths.unitTable).then(r => r.ok ? r.arrayBuffer() : null).then(b => { if (b) _unitTableBytesCache = new Uint8Array(b) }).catch(() => {})
+          : null,
+        (!PRO_BOT_WEIGHTS_B64 && !_proBotWeightsBytesCache && assetPaths.proBotWeights)
+          ? fetch(assetPaths.proBotWeights).then(r => r.ok ? r.arrayBuffer() : null).then(b => { if (b) _proBotWeightsBytesCache = new Uint8Array(b) }).catch(() => {})
+          : null
+      ])
     }
     if (typeof urlOrBytes === 'string' && typeof fetch === 'function') {
       try {

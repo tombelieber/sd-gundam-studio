@@ -127,6 +127,8 @@ const paths={
   ...(ktx2Paths?{ktx2:ktx2Paths,basis:basisPath}:{}),
   wasmSimd:fs.existsSync('arena/wasm/arena_simd.wasm')?write(fs.readFileSync('arena/wasm/arena_simd.wasm'),'wasm'):null,
   simCoreWasm:fs.existsSync('arena/wasm/sim_core.wasm')?write(fs.readFileSync('arena/wasm/sim_core.wasm'),'wasm'):null,
+  unitTable:fs.existsSync('arena/wasm/unit_table.bin')?write(fs.readFileSync('arena/wasm/unit_table.bin'),'bin'):null,
+  proBotWeights:fs.existsSync('arena/wasm/pro_bot_weights.bin')?write(fs.readFileSync('arena/wasm/pro_bot_weights.bin'),'bin'):null,
   scenes:[
     texture('mode-deck-9862ad68','9862ad68d6c5f7e654cd7bc285ddb80e3a7446d7356854924485f036d4f8cb23'),
     texture('mode-relay-19c1a8a0','19c1a8a0ac3b876afab310effa43b732fb6b822a418b8808322f06fa5aabbe2b'),
@@ -185,6 +187,7 @@ const cityTargets=new Set([
 ])
 const cityStub=path.resolve('arena/city-data-stub.mjs')
 const localePreload=path.resolve('arena/locale-preload-node.mjs')
+const simEmbeddedBrowser=path.resolve('arena/wasm/sim-core-embedded-browser.mjs')
 const browserSplitPlugin={
   name:'arena-browser-split',
   setup(b){
@@ -194,6 +197,7 @@ const browserSplitPlugin={
       if(resolved===localePreload)return {path:'locale-preload-stub',namespace:'empty-stub'}
       return null
     })
+    b.onResolve({filter:/^\.\/wasm\/sim-core-embedded\.mjs$/},()=>({path:simEmbeddedBrowser}))
     b.onLoad({filter:/.*/,namespace:'empty-stub'},()=>({contents:'',loader:'js'}))
   }
 }
