@@ -14,9 +14,10 @@ import {
   ULT_RANGE,
   ULT_WAVE_DAMAGE,
   ULT_WINDUP_DURATION,
-  cooldowns
-} from './sim-combat.mjs'
-import { getDragoonPods, getProjectiles } from './sim-projectiles.mjs'
+  cooldowns,
+  getDragoonPods,
+  getProjectiles
+} from './sim-wasm-host.mjs'
 import {
   BINARY_CMD_BYTES,
   BINARY_CMD_EX_BYTES,

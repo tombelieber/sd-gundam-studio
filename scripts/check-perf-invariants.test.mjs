@@ -147,7 +147,8 @@ export { critical, tag }\n`,
     'arena/network-binary-ow.mjs': 'export function encodeOpenWorldFrame({ slices }) { return slices.length }\n',
     'arena/world-interest.mjs': 'export function broadcast(players) { return prepareC2State(players) }\n',
     'arena/water-mirror.mjs': 'function walkVisible(child) { if (!child.isBone) return }\n',
-    'arena/sim-projectiles.mjs': `Object.defineProperty(pod, 'targetObj', { value: t, enumerable: false })
+    'arena/sim-wasm-host.mjs': `const buf = wasm.memory.buffer
+Object.defineProperty(pod, 'targetObj', { value: t, enumerable: false })
 Object.defineProperty(pod, 'cycleTracker', { value: c, enumerable: false })
 surfaceContact(state, _prev, _end, now, obs)\n`,
     'arena/locale-dict-zh.mjs': "export const ZH = { 'Play': '開始', 'Exit': '離開' }\n",

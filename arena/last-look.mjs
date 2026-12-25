@@ -1,4 +1,4 @@
-import { respawnDelay } from './sim-combat.mjs'
+import { respawnDelay } from './sim-constants.mjs'
 
 // Smoothly pans full 360° (shortest signed angle) toward the killer's frozen
 // kill position so the death camera clearly reveals threats even from behind.

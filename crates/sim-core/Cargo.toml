@@ -1,0 +1,16 @@
+[package]
+name = "sim-core"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "sim_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+world-core = { path = "../world-core" }
+
+[lints]
+workspace = true

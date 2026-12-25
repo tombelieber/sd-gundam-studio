@@ -9,7 +9,7 @@ import {
   MELEE_CLASH_REACH,
   resolveMeleeClashes,
   stepDownValue
-} from './sim-combat.mjs'
+} from './sim-wasm-host.mjs'
 import { createMatch, join, step } from './sim.mjs'
 
 function openDuel(unitA = 0, unitB = 0) {

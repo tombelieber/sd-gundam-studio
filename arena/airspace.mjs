@@ -7,6 +7,7 @@ import { createArenaRenderer } from './renderer-backend.mjs'
 import { upgradeGeometryForWebGPU } from './tsl-helpers.mjs'
 import { createComputeFx, PARTICLE_KIND } from './compute-fx.mjs'
 import { initWasmAccel, isWasmSimdActive } from './wasm-accel.mjs'
+import { initSimWasm } from './sim-wasm-host.mjs'
 import { createKtx2Manager, disposeSharedKtx2Manager, getSharedKtx2Manager, loadTextureWithKtx2Fallback } from './ktx2-loader.mjs'
 import { retryLoad } from './boot-assets.mjs'
 import { lens } from './lens.mjs'
@@ -371,6 +372,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     fetch(paths.clouds,signal?{signal}:undefined).then(r=>r.ok?r.arrayBuffer():null),
   {attempts:coarseMobile?1:2,delayMs:300,maxDelayMs:1200,jitterRatio:.2,timeoutMs:coarseMobile?6000:10000,tag:'clouds'}).catch(()=>null):Promise.resolve(null)
   if(paths.wasmSimd)initWasmAccel(paths.wasmSimd).catch(()=>{})
+  if(paths.simCoreWasm)initSimWasm(paths.simCoreWasm).catch(()=>{})
   const arenaBackend=await createArenaRenderer(canvas,{
     ...rendererOpts,
     coarseMobile,

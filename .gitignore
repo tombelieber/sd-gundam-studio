@@ -11,3 +11,4 @@ output/
 *.obj
 *.usd*
 .wrangler/
+target/

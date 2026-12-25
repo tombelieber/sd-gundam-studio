@@ -787,6 +787,11 @@ class MatchRoom {
             vx: p.vx, vy: p.vy, vz: p.vz,
             yaw: p.yaw, pitch: p.pitch,
             hp: p.hp, shieldHp: p.shieldHp, sp: p.sp,
+            unit: p.unit,
+            altMask: p.altMask,
+            damageWear: p.damageWear,
+            partBreakMask: p.partBreakMask,
+            statusBits: p.statusBits,
             weapon: p.weapon,
             mobilityMode: p.mobilityMode,
             dragoonMode: p.dragoonMode,
@@ -822,6 +827,7 @@ class MatchRoom {
       } else {
         clearTimeout(this.timer)
         clearTimeout(this.persistTimer)
+        if (this.presenceTimer) { clearTimeout(this.presenceTimer); this.presenceTimer = null }
         this.persistTimer = undefined
         if (this.state && this.recorder) {
           releaseSharedRoadPrimitives()
@@ -1147,6 +1153,10 @@ class MatchRoom {
       if (Number.isFinite(saved.shieldHp)) p.shieldHp = Math.max(0, Math.min(p.maxShieldHp ?? saved.shieldHp, saved.shieldHp))
       if (Number.isFinite(saved.sp)) p.sp = Math.max(0, Math.min(100, saved.sp))
       if (saved.weapon !== undefined) p.weapon = saved.weapon
+      if (saved.altMask !== undefined) p.altMask = saved.altMask
+      if (saved.damageWear !== undefined) p.damageWear = saved.damageWear
+      if (saved.partBreakMask !== undefined) p.partBreakMask = saved.partBreakMask
+      if (saved.statusBits !== undefined) p.statusBits = saved.statusBits
       if (saved.mobilityMode !== undefined) p.mobilityMode = saved.mobilityMode
       if (saved.dragoonMode !== undefined) p.dragoonMode = saved.dragoonMode
       if (Number.isFinite(saved.kills)) p.kills = saved.kills

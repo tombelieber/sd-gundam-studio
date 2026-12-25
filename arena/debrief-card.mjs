@@ -1,4 +1,4 @@
-import { respawnDelay } from './sim-combat.mjs'
+import { respawnDelay } from './sim-constants.mjs'
 import { glass, hairBar, plate, type, fontStyle, blue, red, gold } from './instruments.mjs'
 import { glyph, weaponMark } from './weapon-readout.mjs'
 import { normalizeLocale, isZhLocale } from './locale.mjs'

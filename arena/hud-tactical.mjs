@@ -4,7 +4,7 @@ import {buildMiniRoster} from './room-roster.mjs'
 import {pingColor} from './country-flag.mjs'
 import {translate} from './locale-translate.mjs'
 import {normalizeLocale} from './locale.mjs'
-import {SHIELD_BREAK_COOLDOWN} from './sim-defense.mjs'
+import { SHIELD_BREAK_COOLDOWN } from './sim-constants.mjs'
 import {isValidPlayableUnit, resolveUnitChassis} from './unit-kit-resolver.mjs'
 
 const UNIT_BADGES = ['SF', 'DES', 'IJ', 'LEG']

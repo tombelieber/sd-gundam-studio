@@ -123,6 +123,7 @@ const paths={
   pavement:texture('pavement','ea99dc0b84e67f2b21b4ab9390256892f91ec31c7add59c05889a08cd634298d'),
   ...(ktx2Paths?{ktx2:ktx2Paths,basis:basisPath}:{}),
   wasmSimd:fs.existsSync('arena/wasm/arena_simd.wasm')?write(fs.readFileSync('arena/wasm/arena_simd.wasm'),'wasm'):null,
+  simCoreWasm:fs.existsSync('arena/wasm/sim_core.wasm')?write(fs.readFileSync('arena/wasm/sim_core.wasm'),'wasm'):null,
   scenes:[
     texture('mode-deck-9862ad68','9862ad68d6c5f7e654cd7bc285ddb80e3a7446d7356854924485f036d4f8cb23'),
     texture('mode-relay-19c1a8a0','19c1a8a0ac3b876afab310effa43b732fb6b822a418b8808322f06fa5aabbe2b'),
@@ -157,7 +158,21 @@ for(const unit of ['destiny','infinite-justice','legend']){
   }
 }
 const common={bundle:true,minify:true,format:'esm',legalComments:'inline',target:'es2022'}
-await build({...common,entryPoints:['arena/worker.mjs'],platform:'neutral',mainFields:['module','main'],external:['cloudflare:workers'],define:{__PUBLIC_MEDIA_SIZES__:JSON.stringify(mediaSizes)},outfile:path.join(dest,'worker.mjs')})
+const hasSimCoreWasm=fs.existsSync('arena/wasm/sim_core.wasm')
+if(hasSimCoreWasm)fs.copyFileSync('arena/wasm/sim_core.wasm',path.join(dest,'sim_core.wasm'))
+await build({
+  ...common,
+  entryPoints:['arena/worker.mjs'],
+  platform:'neutral',
+  mainFields:['module','main'],
+  external:hasSimCoreWasm?['cloudflare:workers','./sim_core.wasm']:['cloudflare:workers'],
+  ...(hasSimCoreWasm?{banner:{js:"import __cfSimWasm from './sim_core.wasm';"}}:{}),
+  define:{
+    __PUBLIC_MEDIA_SIZES__:JSON.stringify(mediaSizes),
+    ...(hasSimCoreWasm?{__CF_SIM_WASM__:'__cfSimWasm'}:{})
+  },
+  outfile:path.join(dest,'worker.mjs')
+})
 const workerBundle=await build({...common,entryPoints:['arena/survey-worker-entry.mjs'],platform:'browser',format:'iife',write:false})
 const cityTargets=new Set([
   path.resolve('arena/skyline-data.mjs'),

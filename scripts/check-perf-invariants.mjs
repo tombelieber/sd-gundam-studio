@@ -563,27 +563,38 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
     )
   }
 
-  // 8. DRAGOON pod knownObs raycast reuse & non-enumerable targetObj/cycleTracker
+  // 8. Single simulation engine (legacy JS sim modules retired) + zero-copy WASM host + knownObs reuse
   {
     const errs = []
-    const src = readRel(absRoot, 'arena/sim-projectiles.mjs')
-    if (src == null) errs.push('arena/sim-projectiles.mjs missing')
+    for (const legacy of ['arena/sim-combat.mjs', 'arena/sim-projectiles.mjs', 'arena/sim-defense.mjs']) {
+      if (fs.existsSync(path.join(absRoot, legacy))) {
+        errs.push(`${legacy} must remain deleted (single Rust/WASM sim engine law)`)
+      }
+    }
+    const src = readRel(absRoot, 'arena/sim-wasm-host.mjs')
+    if (src == null) errs.push('arena/sim-wasm-host.mjs missing')
     else {
       const stripped = stripJsComments(src)
+      if (!/wasm\.memory\.buffer/.test(stripped)) {
+        errs.push('arena/sim-wasm-host.mjs missing zero-copy wasm.memory.buffer view binding')
+      }
+      if (/Cross-Origin-Embedder-Policy|Cross-Origin-Opener-Policy/i.test(stripped)) {
+        errs.push('arena/sim-wasm-host.mjs must never inject COOP/COEP headers')
+      }
       if (!/surfaceContact\s*\([^)]*,\s*obs\s*\)/.test(stripped)) {
-        errs.push('arena/sim-projectiles.mjs missing knownObs pass to surfaceContact(..., obs)')
+        errs.push('arena/sim-wasm-host.mjs missing knownObs pass to surfaceContact(..., obs)')
       }
       if (!/Object\.defineProperty\s*\(\s*pod\s*,\s*['"]targetObj['"][\s\S]{0,120}enumerable\s*:\s*false/.test(stripped)) {
-        errs.push('arena/sim-projectiles.mjs must keep pod.targetObj non-enumerable')
+        errs.push('arena/sim-wasm-host.mjs must keep pod.targetObj non-enumerable')
       }
       if (!/Object\.defineProperty\s*\(\s*pod\s*,\s*['"]cycleTracker['"][\s\S]{0,120}enumerable\s*:\s*false/.test(stripped)) {
-        errs.push('arena/sim-projectiles.mjs must keep pod.cycleTracker non-enumerable')
+        errs.push('arena/sim-wasm-host.mjs must keep pod.cycleTracker non-enumerable')
       }
     }
     record(
       'dragoon-known-obs-and-non-enum-meta',
       errs.length === 0,
-      errs.length ? errs.join('; ') : 'knownObs reused + targetObj/cycleTracker non-enumerable',
+      errs.length ? errs.join('; ') : 'legacy JS sim retired + zero-copy WASM host + knownObs reused',
     )
   }
 

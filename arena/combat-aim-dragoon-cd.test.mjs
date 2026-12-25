@@ -53,7 +53,7 @@ import {
   DRAGOON_SWARM_RECALL_SEC,
   getDragoonPods,
   getProjectiles
-} from './sim-projectiles.mjs'
+} from './sim-wasm-host.mjs'
 import { DRAGOON_FORMATIONS, setRigCombatState, weaponBlend } from './weapon-blend.mjs'
 
 function openAirDuel(roleA = 0, roleB = 0) {

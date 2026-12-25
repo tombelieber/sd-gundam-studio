@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Bone } from 'three'
 import { createPerfBudget } from './perf-budget.mjs'
-import { getDragoonPods, spawnDragoonSwarm, stepDragoonPods } from './sim-projectiles.mjs'
+import { getDragoonPods, spawnDragoonSwarm, stepDragoonPods } from './sim-wasm-host.mjs'
 import { setRigCombatState, weaponBlend } from './weapon-blend.mjs'
 
 function makeRigFixture() {

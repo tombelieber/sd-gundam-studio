@@ -7,18 +7,22 @@ import { recordHistory } from './sim-aim.mjs'
 import {
   applyUnitSwap,
   arm,
+  clearOwnerEntities,
+  ensureCombat2Containers,
   prepareWeapon,
+  resetShield,
   resetUltForNewPilot,
   resolveHits,
   resolveMeleeClashes,
   stepAutoHeal,
   stepDownValue,
+  stepDragoonPods,
+  stepProjectiles,
+  stepShield,
   updateWeapon
-} from './sim-combat.mjs'
+} from './sim-wasm-host.mjs'
 import { control, duration } from './sim-control.mjs'
-import { resetShield, stepShield } from './sim-defense.mjs'
 import { move, resetMotion, separate } from './sim-flight.mjs'
-import { clearOwnerEntities, ensureCombat2Containers, stepDragoonPods, stepProjectiles } from './sim-projectiles.mjs'
 import { resolveStructures } from './sim-structures.mjs'
 import { evaluateTeamUps } from './team-up.mjs'
 import { isValidPlayableUnit, resolveUnitChassis } from './unit-kit-resolver.mjs'
@@ -91,7 +95,7 @@ function stepSoloDynamicRespawn(state) {
 }
 
 export { pickTarget, recordHistory, rewindPos, setPilotLag } from './sim-aim.mjs'
-export { applyUnitSwap, autoHealDelay, autoHealRate, cooldowns } from './sim-combat.mjs'
+export { applyUnitSwap, autoHealDelay, autoHealRate, cooldowns } from './sim-wasm-host.mjs'
 export { evaluateTeamUps } from './team-up.mjs'
 
 function refreshTeamUps(state) {
@@ -183,12 +187,18 @@ function emptySeat(id) {
   return Object.assign(pilot(id, false), {team: 0, name: '', hp: 0, vacant: true})
 }
 
+let cachedFreeAirspace = null
+function getSharedFreeAirspace() {
+  if (!cachedFreeAirspace) cachedFreeAirspace = freeAirspace()
+  return cachedFreeAirspace
+}
+
 export function createMatch(mode, seed = Math.random(), seats = 10) {
   const shared = mode === 'shared-flight' || mode === 'pvp'
   const flight = shared || mode === 'flight'
   const zone = mode === 'relay' ? relayAt(0).zone : null
   const count = shared ? Math.max(10, Math.min(100, Math.floor(seats) || 10)) : callsigns.length
-  const airspace = shared ? Object.assign(freeAirspace(), mode === 'pvp' ? { pvp: true } : null)
+  const airspace = shared ? Object.assign({}, getSharedFreeAirspace(), mode === 'pvp' ? { pvp: true } : null)
     : mode === 'clash' ? clashBounds : null
   const state = {
     time: 0, remaining: duration, score: [0, 0], owner: -1, capture: 0,

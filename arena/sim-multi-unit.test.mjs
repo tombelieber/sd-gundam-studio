@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
-import { EX_OPENER_WHIFF_REFUND, EX_OPENER_WHIFF_RECOVERY, MAP_CANNON_TELEGRAPH_SEC } from './sim-combat.mjs'
+import { EX_OPENER_WHIFF_REFUND, EX_OPENER_WHIFF_RECOVERY, MAP_CANNON_TELEGRAPH_SEC } from './sim-constants.mjs'
 import { assignBotUnits, pickBotUnit } from './bots.mjs'
 import { createMatch, join, step } from './sim.mjs'
-import { getDragoonPods, getProjectiles } from './sim-projectiles.mjs'
-import { mitigate, resetShield } from './sim-defense.mjs'
+import { getDragoonPods, getProjectiles, mitigate, resetShield } from './sim-wasm-host.mjs'
 import { decodeFrame, protocol } from './network-wire.mjs'
 import { hintForKey } from './network-regions.mjs'
 

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { clashBounds, clashSite } from './clash-site.mjs'
-import { resolveHits, respawnDelay } from './sim-combat.mjs'
+import { respawnDelay } from './sim-constants.mjs'
+import { resolveHits } from './sim-wasm-host.mjs'
 import { createMatch, join, leave, step } from './sim.mjs'
 
 const dt = 1 / 30

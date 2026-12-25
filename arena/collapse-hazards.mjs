@@ -10,7 +10,7 @@ import { tramBody, tramMotion } from './tram-motion.mjs'
 import { PARKED_BUSES, getHeadlessTraffic, sampleRoadCarPose } from './road-vehicle-layout.mjs'
 import { damageRow } from './impact-body.mjs'
 import { displace } from './sim-flight.mjs'
-import { respawnDelay } from './sim-combat.mjs'
+import { respawnDelay } from './sim-constants.mjs'
 import {
   buildingFootprint, cellStanding, collapseTilt, deterministicSeed
 } from './rubble-mounds-field.mjs'

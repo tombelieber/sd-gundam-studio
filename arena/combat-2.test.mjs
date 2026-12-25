@@ -17,17 +17,15 @@ import {
   DRAGOON_SWARM_DURATION,
   DRAGOON_SWARM_POKE_DAMAGE,
   DRAGOON_SWARM_RADIUS,
-  getDragoonPods,
-  getProjectiles
-} from './sim-projectiles.mjs'
-import {
   JUST_GUARD_BOOST_RESTORE,
   JUST_GUARD_WINDOW,
   SHIELD_BREAK_COOLDOWN,
   SHIELD_BREAK_STAGGER,
   SHIELD_HP_BY_ROLE,
+  getDragoonPods,
+  getProjectiles,
   isBackAttack
-} from './sim-defense.mjs'
+} from './sim-wasm-host.mjs'
 import {
   BINARY_CMD_BYTES,
   BINARY_CMD_EX_BYTES,

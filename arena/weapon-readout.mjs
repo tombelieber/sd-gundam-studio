@@ -1,6 +1,6 @@
 import { arsenal } from './arsenal.mjs'
 import { banks } from './input-state.mjs'
-import { cooldowns } from './sim-combat.mjs'
+import { cooldowns } from './sim-constants.mjs'
 import { blue, gold, red, glass, hairBar, traceRoundRect, type } from './instruments.mjs'
 import { isZhLocale, normalizeLocale } from './locale.mjs'
 import { translate } from './locale-translate.mjs'

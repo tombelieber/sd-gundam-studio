@@ -1,8 +1,7 @@
 import { ARCHETYPES, PVP_HOTSPOTS, FLIGHT_LANDMARKS, consumePendingBotEmote, pickArchetype } from './bots-openworld.mjs'
 import { isFlight, isPublicRoom, isPvp } from './network-admission.mjs'
 import { publicShardAt } from './network-regions.mjs'
-import { arm } from './sim-combat.mjs'
-import { resetShield } from './sim-defense.mjs'
+import { arm, resetShield } from './sim-wasm-host.mjs'
 import { resetMotion } from './sim-flight.mjs'
 
 // Open-world cold-start population & warm-room directory.
