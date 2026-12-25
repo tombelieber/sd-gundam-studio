@@ -70,7 +70,7 @@ function makeFakeRenderer() {
     hasFeature: () => false,
     contextNode: { isContextNode: false },
     library: { fromMaterial: m => m, fromLight: () => null, getOutputStructNode: () => null },
-    shadowMap: { enabled: false },
+    debug: { checkShaderErrors: false, diagnostics: { keywords: false } }, shadowMap: { enabled: false },
     nodes: { getForRenderCacheKey: () => null, modelViewMatrix: TSL.modelViewMatrix },
     toneMappingExposure: 1,
     lighting: { enabled: false },

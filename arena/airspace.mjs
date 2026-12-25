@@ -1020,6 +1020,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     const prevTarget=renderer.getRenderTarget?.()??null
     const extraWarmMeshes=[]
     const restoreWarmVfx=pushWarmVfx()
+    const restoreCrowdWarm=fleet.prewarmCrowdMeshes?.()
     let restoreHidden=null
     try{
       // Upload models[0..3].lod[0..3] index buffers (s1/s2/s3) during Hangar warmup instead
@@ -1075,6 +1076,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
         if(distSample)distSample.removeFromParent()
         restoreHidden.restoreVisibility()
         for(let i=extraWarmMeshes.length-1;i>=0;i--)extraWarmMeshes[i].visible=false
+        restoreCrowdWarm?.()
         restoreWarmVfx.restoreVisibility()
         await compilePromise
         if(distSample)districtsWarmed=true
@@ -1102,6 +1104,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       webgpuCombatWarmed=true
     }finally{
       for(let i=extraWarmMeshes.length-1;i>=0;i--)extraWarmMeshes[i].removeFromParent()
+      restoreCrowdWarm?.()
       restoreHidden?.()
       restoreWarmVfx()
       renderer.setRenderTarget?.(prevTarget)
@@ -1129,6 +1132,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     const pausedShadows=[]
     const extraWarmMeshes=[]
     const restoreWarmVfx=pushWarmVfx()
+    const restoreCrowdWarm=fleet.prewarmCrowdMeshes?.()
     let restoreHidden=null
     try{
       // Include models[0..3].lod[0..3] + combat/WOL VFX + all reflective hidden/zero-count

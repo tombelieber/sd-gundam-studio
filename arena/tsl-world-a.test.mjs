@@ -32,7 +32,7 @@ function makeMockWebGPURenderer() {
   return {
     autoClear: true,
     xr: { enabled: false },
-    shadowMap: { enabled: false, autoUpdate: true, needsUpdate: false, type: T.PCFSoftShadowMap },
+    debug: { checkShaderErrors: false, diagnostics: { keywords: false } }, shadowMap: { enabled: false, autoUpdate: true, needsUpdate: false, type: T.PCFShadowMap },
     backend: {
       isWebGPUBackend: true,
       coordinateSystem: WebGPU.WebGPUCoordinateSystem,

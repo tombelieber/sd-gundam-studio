@@ -25,7 +25,7 @@ import { syncInstStorage } from './zero-copy.mjs'
 
 function makeMockWebGPURenderer(coordinateSystem = WebGPUCoordinateSystem) {
   return {
-    isWebGPURenderer: true,
+    isWebGPURenderer: true, debug: { checkShaderErrors: false, diagnostics: { keywords: false } },
     coordinateSystem,
     contextNode: TSL.context({}),
     lighting: { enabled: true },
@@ -180,7 +180,7 @@ test('boats shipPaint TSL preserves instanceMatrix in positionLocal and avoids d
     const jw = buildWGSL(junk, junk.material, renderer, scene)
     // Built-in instancing writes positionLocal before positionNode mutates it,
     // and positionNode must not overwrite positionLocal with raw `position`.
-    const instAssign = fw.vert.indexOf('positionLocal = ( NodeBuffer_')
+    const instAssign = fw.vert.search(/positionLocal = \( (?:NodeBuffer_|nodeUniform)/)
     assert.ok(instAssign > 0 && instAssign < fw.vert.indexOf('positionLocal = nodeVar'))
     assert.doesNotMatch(fw.vert.slice(instAssign), /positionLocal\s*=\s*position\s*;/)
     // DiffuseColor multiplies vInstanceColor * (tint * vertexColor), never vertexColor^2.

@@ -70,7 +70,43 @@ function syncGlobalRuntime() {
  * Injects or replaces the cached TSL/WebGPU runtime (primarily for Node unit tests
  * and Worker bootstraps). Returns a restore function to revert cleanly.
  */
+function patchWgslBuilderDiagnosticsCompat(WebGPU) {
+  let proto = WebGPU?.WGSLNodeBuilder?.prototype
+  while (proto && !Object.prototype.hasOwnProperty.call(proto, 'registerDeclaration')) {
+    proto = Object.getPrototypeOf(proto)
+  }
+  if (proto && typeof proto.registerDeclaration === 'function' && !proto.__sdgDiagSafe) {
+    const orig = proto.registerDeclaration
+    proto.registerDeclaration = function registerDeclarationDiagSafe(node) {
+      if (this.renderer) {
+        if (!this.renderer.debug || typeof this.renderer.debug !== 'object') {
+          this.renderer.debug = { checkShaderErrors: false, diagnostics: { keywords: false } }
+        } else if (!this.renderer.debug.diagnostics || typeof this.renderer.debug.diagnostics !== 'object') {
+          this.renderer.debug.diagnostics = { keywords: false }
+        }
+      }
+      return orig.call(this, node)
+    }
+    Object.defineProperty(proto, '__sdgDiagSafe', { value: true })
+  }
+  let texProto = WebGPU?.WGSLNodeBuilder?.prototype
+  while (texProto && !Object.prototype.hasOwnProperty.call(texProto, 'generateTextureSize')) {
+    texProto = Object.getPrototypeOf(texProto)
+  }
+  if (texProto && typeof texProto.generateTextureSize === 'function' && !texProto.__sdgTexSizeSafe) {
+    const origTexSize = texProto.generateTextureSize
+    texProto.generateTextureSize = function generateTextureSizeSafe(texture, textureProperty, levelSnippet) {
+      if (!texture) {
+        return `textureDimensions( ${textureProperty}, ${levelSnippet} )`
+      }
+      return origTexSize.call(this, texture, textureProperty, levelSnippet)
+    }
+    Object.defineProperty(texProto, '__sdgTexSizeSafe', { value: true })
+  }
+}
+
 export function setTslRuntime(runtime, active = true) {
+  if (runtime?.WebGPU) patchWgslBuilderDiagnosticsCompat(runtime.WebGPU)
   const prevRuntime = state.cachedRuntime
   const prevActive = state.activeWebGPU
   state.cachedRuntime = runtime || null
@@ -230,6 +266,7 @@ export async function ensureTslRuntime() {
       import('three/addons/tsl/display/BloomNode.js')
     ]).then(([WebGPU, TSL, bloomMod]) => {
       patchReferenceNodeTextureInit(WebGPU, TSL)
+      patchWgslBuilderDiagnosticsCompat(WebGPU)
       state.cachedRuntime = {
         WebGPU,
         TSL,
@@ -354,7 +391,11 @@ function configureCommonRenderer(renderer, { isProd = true, toneMapping, isWebGP
   if ('toneMappingExposure' in renderer) renderer.toneMappingExposure = 1
   if (renderer.shadowMap) {
     renderer.shadowMap.autoUpdate = false
-    if (!isWebGPU && T.PCFSoftShadowMap !== undefined && renderer.shadowMap.type === undefined) {
+    if (isWebGPU) {
+      if (renderer.shadowMap.type === undefined || renderer.shadowMap.type === T.PCFSoftShadowMap) {
+        renderer.shadowMap.type = T.PCFShadowMap
+      }
+    } else if (T.PCFSoftShadowMap !== undefined && renderer.shadowMap.type === undefined) {
       renderer.shadowMap.type = T.PCFSoftShadowMap
     }
   }

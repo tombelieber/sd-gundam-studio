@@ -1568,7 +1568,7 @@ export function districtWeather(shared, options = null) {
       })
       const evalOut = TSL.Fn(() => {
         const samp = texNode.toVar()
-        const texSz = TSL.vec2(TSL.textureSize(texNode))
+        const texSz = TSL.vec2(TSL.textureSize(baseTexNode))
         const span = TSL.uv().mul(texSz)
         const dxS = TSL.dFdx(span), dyS = TSL.dFdy(span)
         const texels = TSL.abs(dxS.x.mul(dyS.y).sub(dxS.y.mul(dyS.x))).mul(TSL.inversesqrt(TSL.max(0.0001, TSL.dot(dxS, dxS).add(TSL.dot(dyS, dyS)).mul(0.5))))

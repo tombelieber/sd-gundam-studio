@@ -671,7 +671,7 @@ test('WebGPU cloned survey material compiles byte-identical WGSL with textureSam
   const WGSL_TYPE_BYTES = { f32: 4, i32: 4, u32: 4, bool: 4, vec2f: 8, vec3f: 12, vec4f: 16, mat2x2f: 16, mat3x3f: 48, mat4x4f: 64 }
   const buildFS = (mat) => {
     const b = new WebGPU.WGSLNodeBuilder(new WebGPU.Mesh(preparedSample.geometry, mat), {
-      autoClear: true, xr: { enabled: false }, shadowMap: { enabled: false, type: 1 },
+      autoClear: true, xr: { enabled: false }, debug: { checkShaderErrors: false, diagnostics: { keywords: false } }, shadowMap: { enabled: false, type: 1 },
       backend: SHARED_BACKEND,
       library: { fromMaterial: m => m, fromLight: () => null, getOutputStructNode: () => null },
       lighting: { enabled: true }, contextNode: TSL.context({}),
@@ -784,7 +784,7 @@ test('WebGPU surveyDistricts seeds shared lightweight _cacheShadowNodes across a
     shadowMat.positionNode = cacheShadowNodes.get(mesh.material).positionNode
     const fakeMesh = new WebGPU.Mesh(preparedSample.geometry, mesh.material)
     const b = new WebGPU.WGSLNodeBuilder(fakeMesh, {
-      autoClear: true, xr: { enabled: false }, shadowMap: { enabled: false, type: 1 },
+      autoClear: true, xr: { enabled: false }, debug: { checkShaderErrors: false, diagnostics: { keywords: false } }, shadowMap: { enabled: false, type: 1 },
       backend: SHARED_BACKEND,
       library: { fromMaterial: () => shadowMat, fromLight: () => null, getOutputStructNode: () => null },
       lighting: { enabled: false }, contextNode: TSL.context({}),

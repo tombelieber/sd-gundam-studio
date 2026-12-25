@@ -119,7 +119,7 @@ function makeFakeRenderer() {
     getUniformBufferLimit: () => 65536,
     hasFeature: () => false,
     getOutputBufferType: () => WebGPU.HalfFloatType,
-    debug: { checkShaderErrors: false },
+    debug: { checkShaderErrors: false, diagnostics: { keywords: false } },
     samples: 0,
     colorBufferType: WebGPU.HalfFloatType,
     getColorBufferType: () => WebGPU.HalfFloatType,

@@ -5,6 +5,7 @@ import { coatLights } from './armament-optics-coat.mjs'
 import { locomotion } from './locomotion.mjs'
 import { floorAt } from './map.mjs'
 import { uploadRange } from './zero-copy.mjs'
+import { CROWD_MAX_DIST, CROWD_MIN_DIST, createCrowdSkinningManager } from './crowd-skinning.mjs'
 import { createDamageVfxPool, resolveVfxBinding } from './vfx-blocks.mjs'
 import { computeDamageState } from './status-registry.mjs'
 import { LOD_CULLED, createSphereSlab, isWasmSimdActive } from './wasm-accel.mjs'
@@ -323,6 +324,7 @@ function pilot(asset,enemy,coarseMobile=false){
     mesh.geometry=asset.lod[index]
     const castRigShadow=allowShadow&&(quality===2?(hero||(index<=2&&distance<26)):(coarseMobile?(hero&&menu):(hero||(index<=1&&distance<22))))
     mesh.castShadow=castRigShadow
+    mesh.layers.set(0)
     root.userData.noReflection=!hero&&!menu&&(distance>38||p.y>16||(root.parent?.userData?.crowdPilots??0)>18)
     if(castRigShadow){mesh.layers.enable(1);root.layers.enable(1)}
     else{mesh.layers.disable(1);root.layers.disable(1)}
@@ -396,6 +398,7 @@ function pilot(asset,enemy,coarseMobile=false){
     get poseFrozen(){return rig.poseFrozen},
     get framesSincePose(){return framesSincePose},
     get wasInitialized(){return initialized},
+    get lodIndex(){return asset.lod?asset.lod.indexOf(mesh.geometry):0},
     get mat(){return rig.mat},
     get enemy(){return rig.enemy},
   }
@@ -407,6 +410,7 @@ export function formation(scene,assets,options=null){
   const coarseMobile=!!options?.coarseMobile
   const pool=[]
   const bySeat=new Map()
+  const crowdSkinning=createCrowdSkinningManager(scene)
   const damageVfxPool=createDamageVfxPool(scene)
   if(scene?.userData)scene.userData.damageVfxPool=damageVfxPool
   const firstAsset=()=>assets?.[0]||assets?.find?.(Boolean)||null
@@ -545,6 +549,7 @@ export function formation(scene,assets,options=null){
   function update(state,events,me,dt,t,camera,menu=false,hideSelf=false,weather={night:0,cloud:0},reduced=false){
     view.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem)
     proxies.begin()
+    crowdSkinning.begin()
     const players=state.players
     const budget=coarseMobile?Math.min(10,RIG_BUDGET[quality]??18):(RIG_BUDGET[quality]??18)
     const fov=Number.isFinite(camera?.fov)&&camera.fov>0?camera.fov:BASE_OPTIC_FOV
@@ -723,6 +728,13 @@ export function formation(scene,assets,options=null){
       if(massiveCrowd&&!hero&&p.id!==me.target&&!p.guard&&i>=6&&distance>28&&m.shields?.length){
         for(let si=0;si<m.shields.length;si++)m.shields[si].visible=false
       }
+      if(!hero&&!menu&&visible&&globalThis.__ARENA_WEBGPU_RUNTIME__){
+        const effDist=distance*fovScale
+        const rigLod=m.lodIndex
+        if(effDist>=CROWD_MIN_DIST&&effDist<=CROWD_MAX_DIST&&(rigLod===1||rigLod===2)){
+          crowdSkinning.push(m,unitId,enemy,rigLod)
+        }
+      }
       if(!hero&&m.mesh.castShadow)rigShadowsUsed++
     }
     if(useSeatBuckets){
@@ -742,6 +754,7 @@ export function formation(scene,assets,options=null){
       }
     }
     proxies.end()
+    crowdSkinning.end()
     damageVfxPool.step(dt)
   }
   function prepare(){
@@ -772,6 +785,7 @@ export function formation(scene,assets,options=null){
       }
     }
     if(pool[0])coatLights(pool[0].mat,scene.userData.armamentLights)
+    crowdSkinning.prewarm(assets)
     return pool[0]||null
   }
   let flightRigsPrewarmed=false
@@ -811,6 +825,7 @@ export function formation(scene,assets,options=null){
     // or switches modes. Clear match-specific gestures and motion instead.
     bySeat.clear()
     proxies.clear()
+    crowdSkinning.clear()
     damageVfxPool.clear()
     for(const m of pool){m.seat=-1;m.reset()}
   }
@@ -834,16 +849,20 @@ export function formation(scene,assets,options=null){
       px?.dispose?.()
       proxyByUnit.delete(unitId)
     }
+    crowdSkinning.evictAsset(asset,unitId)
     return removed
   }
   return {
-    update,prepare,prewarmFlightRigs,reset,anchor,evictAsset,
+    update,prepare,prewarmFlightRigs,prewarmCrowdMeshes:()=>crowdSkinning.prewarm(assets),
+    inspectCrowd:()=>crowdSkinning.inspect(),
+    reset,anchor,evictAsset,
     rigs:pool,
     pilot:id=>bySeat.get(id),
     setQuality(q){quality=q},
     clear(){
       bySeat.clear()
       proxies.dispose()
+      crowdSkinning.dispose()
       damageVfxPool.dispose()
       for(const p of pool)p?.dispose()
       pool.length=0

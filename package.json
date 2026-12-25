@@ -23,7 +23,7 @@
     "@simplewebauthn/browser": "14.2.0",
     "@simplewebauthn/server": "14.2.1",
     "hls.js": "1.7.5",
-    "three": "0.185.1"
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@types/node": "26.6.11",

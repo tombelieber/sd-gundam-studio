@@ -492,7 +492,7 @@ test('WebGPU NodeMaterial vertexNodes for Backpack nozzles, Vanguard fields, and
       assert.ok(vs.length > 0, `${label}: empty vertex WGSL`);
 
       // Must bind the read-only mat4x4 storage buffer (_wgInstStorage)
-      const matStorageStruct = vs.match(/struct\s+(NodeBuffer_\d+)Struct\s*\{\s*value\s*:\s*array<\s*mat4x4<f32>\s*>\s*\}/);
+      const matStorageStruct = vs.match(/struct\s+((?:NodeBuffer_\d+|nodeUniform\d+))Struct\s*\{\s*value\s*:\s*array<\s*mat4x4<f32>\s*>\s*\}/);
       assert.ok(matStorageStruct, `${label}: missing mat4x4<f32> _wgInstStorage struct in vertex WGSL`);
       const storageVar = matStorageStruct[1];
       assert.ok(
@@ -514,7 +514,7 @@ test('WebGPU NodeMaterial vertexNodes for Backpack nozzles, Vanguard fields, and
         const lineEnd = mainBody.indexOf('\n', m.index);
         const line = mainBody.slice(lineStart, lineEnd < 0 ? mainBody.length : lineEnd).trim();
         return !line.startsWith('positionLocal = position;') &&
-          !/^positionLocal\s*=\s*\(\s*NodeBuffer_\d+\.value\[\s*instanceIndex\s*\]\s*\*\s*vec4<f32>\(\s*positionLocal,\s*1\.0\s*\)\s*\)\.xyz;$/.test(line);
+          !/^positionLocal\s*=\s*\(\s*(?:NodeBuffer_\d+|nodeUniform\d+)\.value\[\s*instanceIndex\s*\]\s*\*\s*vec4<f32>\(\s*positionLocal,\s*1\.0\s*\)\s*\)\.xyz;$/.test(line);
       });
       assert.equal(
         nonPrologueRefs.length,

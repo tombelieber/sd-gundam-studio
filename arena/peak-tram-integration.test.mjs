@@ -242,7 +242,7 @@ test('WebGPU peakWays and tramLine use MeshLambertNodeMaterial with vertexColors
   const scene = new WebGPU.Scene()
   const buildFS = (mesh) => {
     const b = new WebGPU.WGSLNodeBuilder(mesh, {
-      autoClear: true, xr: { enabled: false }, shadowMap: { enabled: false, type: 1 },
+      autoClear: true, xr: { enabled: false }, debug: { checkShaderErrors: false, diagnostics: { keywords: false } }, shadowMap: { enabled: false, type: 1 },
       backend: SHARED_BACKEND,
       library: { fromMaterial: m => m, fromLight: () => null, getOutputStructNode: () => null },
       lighting: { enabled: true }, contextNode: TSL.context({}),

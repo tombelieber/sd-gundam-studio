@@ -128,12 +128,16 @@ export function disposeRigAsset(asset){
 
 // Preserve the per-piece metal, clear lacquer and glowing optics in one rigid
 // draw. All Gundams retain 100% canon paint; enemies carry a crisp crimson rim fresnel.
-function buildEnamelTSL(enemy,coated){
+function buildEnamelTSL(enemy,coated,crowdOpts=null){
   const {WebGPU,TSL}=requireTslRuntime()
   const {
-    Fn,If,float,vec3,vec4,attribute,uniform,mix,clamp,smoothstep,step,max,min,pow,dot,
-    normalize,reflect,sqrt,exp,abs,positionView,normalView,modelViewMatrix,select,color:tslColor
+    Fn,If,float,uint,add,vec3,vec4,attribute,uniform,storage,instanceIndex,
+    mix,clamp,smoothstep,step,max,min,pow,dot,length,
+    normalize,reflect,sqrt,exp,abs,positionGeometry,normalGeometry,normalLocal,
+    positionView,normalView,modelViewMatrix,select,color:tslColor
   }=TSL
+  const isCrowd=Boolean(crowdOpts&&crowdOpts.boneStorage&&crowdOpts.condStorage&&crowdOpts.emissiveSlotStorage)
+  const effectiveCoated=Boolean(coated&&!isCrowd)
   const mat=createNodeMaterial('standard',{
     vertexColors:false,roughness:0.43,metalness:0.45,envMapIntensity:1.25
   })
@@ -150,7 +154,7 @@ function buildEnamelTSL(enemy,coated){
   }
   const paintHero={value:false}
   const uPaintHero=uniform(0)
-  if(coated){
+  if(effectiveCoated){
     Object.defineProperty(paintHero,'value',{
       configurable:true,enumerable:true,
       get(){return Boolean(uPaintHero.value)},
@@ -164,11 +168,44 @@ function buildEnamelTSL(enemy,coated){
   mat.userData.uCloakAlpha=uCloakAlpha
   mat.userData.uInstCondition=uInstCondition
   mat.userData.uStatusEmissive=uStatusEmissive
-  if(coated){
+  if(effectiveCoated){
     mat.userData.paintHero=paintHero
     mat.userData.paintHeroNode=uPaintHero
   }
-  mat.customProgramCacheKey=()=>enemy?'crimson-tsl':coated?'regalia-tsl':'cobalt-tsl'
+  let condNode=uInstCondition
+  let crowdEmissiveNode=null
+  if(isCrowd){
+    const maxInst=Math.max(1,crowdOpts.maxInstances|0)
+    const maxBones=Math.max(1,crowdOpts.maxBones|0)
+    const bonesBuf=storage(crowdOpts.boneStorage,'mat4',maxInst*maxBones).toReadOnly()
+    const condBuf=storage(crowdOpts.condStorage,'vec4',maxInst).toReadOnly()
+    const emSlotBuf=storage(crowdOpts.emissiveSlotStorage,'vec4',maxInst).toReadOnly()
+    const instCondVary=condBuf.element(instanceIndex).toVarying('vCrowdCond')
+    const emSlot=emSlotBuf.element(instanceIndex)
+    const instEmVary=emSlot.xyz.toVarying('vCrowdEmissive')
+    condNode=instCondVary
+    crowdEmissiveNode=instEmVary
+    mat.positionNode=Fn(()=>{
+      const baseBone=uint(emSlot.w).mul(uint(maxBones))
+      const si=attribute('skinIndex','uvec4')
+      const sw=attribute('skinWeight','vec4')
+      const skinMat=crowdOpts.singleBoneRigid
+        ? bonesBuf.element(baseBone.add(si.x))
+        : add(
+            bonesBuf.element(baseBone.add(si.x)).mul(sw.x),
+            bonesBuf.element(baseBone.add(si.y)).mul(sw.y),
+            bonesBuf.element(baseBone.add(si.z)).mul(sw.z),
+            bonesBuf.element(baseBone.add(si.w)).mul(sw.w)
+          )
+      const rawN=skinMat.mul(vec4(normalGeometry,0.0)).xyz
+      const safeN=rawN.div(max(length(rawN),1e-4))
+      normalLocal.assign(safeN)
+      return skinMat.mul(vec4(positionGeometry,1.0)).xyz
+    })()
+    mat.customProgramCacheKey=()=>enemy?'crowd-crimson-tsl':'crowd-cobalt-tsl'
+  }else{
+    mat.customProgramCacheKey=()=>enemy?'crimson-tsl':effectiveCoated?'regalia-tsl':'cobalt-tsl'
+  }
 
   // Evaluate view-space normal and direction unconditionally BEFORE any TSL.If
   // so WebKit WGSL keeps var<private> <= 2,048B and maxProgramsDelta === 0.
@@ -183,10 +220,10 @@ function buildEnamelTSL(enemy,coated){
     const c=vColor.toVar()
     const lin=pow(max(c,vec3(0,0,0)),vec3(2.18,2.18,2.18)).mul(uStateTint)
     const scorchMask=clamp(float(1).sub(smoothstep(0.05,0.72,vVis)).mul(0.85).add(0.25),0,1)
-    const scorched=mix(lin,vec3(0.06,0.055,0.05),clamp(uInstCondition.y.mul(scorchMask),0,0.88))
-    const flashed=mix(scorched,vec3(1.0,0.92,0.85),clamp(uInstCondition.x.mul(0.65),0,0.75))
+    const scorched=mix(lin,vec3(0.06,0.055,0.05),clamp(condNode.y.mul(scorchMask),0,0.88))
+    const flashed=mix(scorched,vec3(1.0,0.92,0.85),clamp(condNode.x.mul(0.65),0,0.75))
     const gray=dot(flashed,vec3(0.299,0.587,0.114))
-    const condCol=mix(flashed,vec3(gray,gray,gray),clamp(uInstCondition.w,0,1))
+    const condCol=mix(flashed,vec3(gray,gray,gray),clamp(condNode.w,0,1))
     const occ=float(0.27).add(smoothstep(0.05,0.97,vVis).mul(0.73))
     return condCol.mul(mix(vec3(0.92,0.96,1).mul(occ),vec3(1,1,1),0.2))
   })()
@@ -219,7 +256,7 @@ function buildEnamelTSL(enemy,coated){
 
   let exhibitBlendWeight=null
   let exhibitEmissiveAdd=null
-  if(coated){
+  if(effectiveCoated){
     // Exact 1:1 TSL port of sortie-enamel.mjs + helmet-coat.js + wing-coat.js,
     // gated behind a true WGSL `if (isExhibit)` branch inside a function-local
     // tslLocalFn so non-hero / distant / body fragments skip all Studio helmet,
@@ -391,8 +428,8 @@ function buildEnamelTSL(enemy,coated){
 
   const occlusionNode=float(0.27).add(smoothstep(0.05,0.97,vVis).mul(0.73))
   mat.colorNode=exhibitBlendWeight?baseColor.mul(float(1).sub(exhibitBlendWeight)):baseColor
-  mat.roughnessNode=clamp(vCoat.g.mul(0.88).add(uInstCondition.y.mul(0.32)),0.18,0.92)
-  mat.metalnessNode=vCoat.r.mul(0.78).mul(float(1).sub(uInstCondition.y.mul(0.45)))
+  mat.roughnessNode=clamp(vCoat.g.mul(0.88).add(condNode.y.mul(0.32)),0.18,0.92)
+  mat.metalnessNode=vCoat.r.mul(0.78).mul(float(1).sub(condNode.y.mul(0.45)))
   mat.aoNode=occlusionNode
   mat.opacityNode=uCloakAlpha
 
@@ -433,7 +470,11 @@ function buildEnamelTSL(enemy,coated){
       const crimsonRim=pow(max(float(1).sub(abs(dot(nViewShared,vDirShared))),0),3.2)
       em=em.add(vec3(1.15,0.14,0.16).mul(crimsonRim))
     }
-    em=em.add(uStateEmissive).add(uStatusEmissive.mul(float(0.35).add(uInstCondition.z.mul(0.65))))
+    if(crowdEmissiveNode){
+      em=em.add(crowdEmissiveNode)
+    }else{
+      em=em.add(uStateEmissive).add(uStatusEmissive.mul(float(0.35).add(condNode.z.mul(0.65))))
+    }
     if(exhibitEmissiveAdd){
       em=em.add(exhibitEmissiveAdd)
       void tslColor
@@ -451,9 +492,13 @@ function buildEnamelTSL(enemy,coated){
     uCloakAlpha,
     uInstCondition,
     uStatusEmissive,
-    ...(coated?{paintHero:uPaintHero}:{})
+    ...(effectiveCoated?{paintHero:uPaintHero}:{})
   })
   return mat
+}
+
+export function buildCrowdEnamelTSL(enemy,crowdOpts){
+  return buildEnamelTSL(enemy,false,crowdOpts)
 }
 
 export function enamel(enemy,coated=false) {
@@ -736,6 +781,12 @@ export function suit(asset,enemy=false,options=null){
     mesh.matrixWorld.elements[12]+=dx
     mesh.matrixWorld.elements[13]+=dy
     mesh.matrixWorld.elements[14]+=dz
+    const bm=mesh.skeleton?.boneMatrices
+    if(bm){
+      for(let bi=0,bn=bones.length*16;bi<bn;bi+=16){
+        bm[bi+12]+=dx;bm[bi+13]+=dy;bm[bi+14]+=dz
+      }
+    }
     for(let i=0;i<haloBones.length;i++){
       const he=haloBones[i].matrixWorld.elements
       he[12]+=dx;he[13]+=dy;he[14]+=dz

@@ -544,7 +544,7 @@ test('DualBandBloomNode uses 4 fixed-texture blur materials/quads, bypasses appl
     compMat.fragmentNode = optics.outputNode
     const cb = new WebGPU.WGSLNodeBuilder(new WebGPU.QuadMesh(compMat), renderer)
     cb.scene = scene; cb.camera = cam; cb.build()
-    assert.match(cb.fragmentShader, /if\s*\(\s*\(\s*f32\(\s*object\.nodeUniform\d+\s*\)\s*>\s*0\.0\s*\)\s*\)/)
+    assert.match(cb.fragmentShader, /if\s*\(\s*\(\s*(?:f32\(\s*)?object\.nodeUniform\d+\s*\)?\s*>\s*0(?:\.\d+)?\s*\)\s*\)/)
 
     // Verify zero-reallocation viewport DRS + optics.mrt getter + true resize reallocation.
     assert.equal(optics.mrt, null, 'optics.mrt must expose scenePass._mrt (null when unset)')
@@ -1188,7 +1188,8 @@ test('suit.setEnemy swaps cached faction materials in O(1) without dispose, and 
     assert.equal(rig.mesh.matrixWorld.elements[12], 14)
 
     rig.mesh.skeleton.update()
-    assert.equal(rig.mesh.skeleton.boneMatrices[12], prevBone0, 'poseFrozen must skip 160-bone skeleton.update() & writeBuffer')
+    assert.equal(rig.mesh.skeleton.boneMatrices[12], prevBone0 + 14, 'translateOnly must shift boneMatrices directly instead of full 160-bone skeleton.update()')
+    assert.notEqual(rig.mesh.skeleton.boneMatrices[12], 99, 'poseFrozen must skip full skeleton.update() to dirty bone position')
 
     rig.unfreezePose()
     assert.equal(rig.poseFrozen, false)
