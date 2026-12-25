@@ -16,6 +16,7 @@ import {shotReceipts} from './network-receipts.mjs'
 import {sandboxLimits} from './world-config.mjs'
 import {createWorldDamage} from './world-damage.mjs'
 import {createInterestManager} from './world-interest.mjs'
+import {createOpenWorldPopulation} from './openworld-roster.mjs'
 import {handleMediaRange, isRangeMediaPath} from './media-range.mjs'
 export {PilotAccounts} from './auth-accounts.mjs'
 import {canJoin, chooseSeat, isPvp, isFlight, isClash, isPublicRoom, isRelay, validRoom} from './network-admission.mjs'
@@ -225,6 +226,7 @@ export class BattleRoom extends DurableObject {
         room: match.name,
         mode,
         occupied: match.sessions.size,
+        ...(match.stealthPop?.count() ? {stealthBots: match.stealthPop.count()} : {}),
         softCap: match.softCap,
         hardCap: match.hardCap,
         damagedChunks,
@@ -393,6 +395,15 @@ class MatchRoom {
     this.origin = opts.origin || 'https://sd-gundam-studio.tomtang3.ai'
     this.ledger = this.flight ? createWorldDamage(this.ctx?.storage, name, this.env) : null
     this.interest = this.openWorld ? createInterestManager(this.hardCap) : null
+    const parsedShard = isPublicRoom(name) ? parsePublicShard(this.shardKey) : null
+    this.stealthPop = this.openWorld && this.flight && isPublicRoom(name)
+      ? createOpenWorldPopulation({
+          room: name,
+          region: parsedShard?.region || 'apac',
+          openWorld: this.openWorld,
+          env: this.env
+        })
+      : null
     const replayMode = this.flight ? (isPvp(this.name) ? 'pvp' : 'flight')
       : isClash(this.name) ? 'clash' : isRelay(this.name) ? 'relay' : 'deck'
     this.recorder = this.env?.REPLAYS ? createReplayRecorder({
@@ -427,6 +438,9 @@ class MatchRoom {
       } else {
         list.push([s.id, s.country, s.ping, s.passiveShield])
       }
+    }
+    if (this.stealthPop?.count()) {
+      for (const entry of this.stealthPop.rosterEntries(now)) list.push(entry)
     }
     return list
   }
@@ -519,7 +533,25 @@ class MatchRoom {
   occupiedCount() {
     let n = 0
     for (const s of this.slots) if (s && s.id !== -1) n++
-    return n
+    return n + (this.stealthPop?.count() ?? 0)
+  }
+
+  broadcastStealthEmote(meta, emoteId, now = Date.now()) {
+    const player = this.state?.players?.[meta.id]
+    const msg = {
+      pilotId: meta.id,
+      name: meta.name,
+      country: meta.country,
+      team: player?.team ?? 0,
+      emoteId,
+      extra: null,
+      ts: now,
+      durationMs: EMOTE_DURATION_MS
+    }
+    const wire = JSON.stringify(['emote', msg])
+    for (const s of this.slots) {
+      if (s && s.id !== -1 && s.social) this.send(s, wire)
+    }
   }
 
   broadcastRoomEvent(event, {pilotId = -1, name = '', country = '', team = -1, occupied = this.occupiedCount(), now = Date.now(), exclude = null} = {}) {
@@ -747,6 +779,7 @@ class MatchRoom {
           })
         }
         if (this.state && this.ledger) this.flushPersistAsync(this.state.damageChunks)
+        this.stealthPop?.reset()
         this.state = null
         this.publishedDamage = []
       }
@@ -890,6 +923,23 @@ class MatchRoom {
         session.sentRoster = true
         this.sendRoster(session, now)
       }
+      if (this.stealthPop?.isActive() && this.state && this.sessions.size > 0) {
+        const popDirty = this.stealthPop.step(this.state, this.slots, this.sessions.size, now, {
+          leaveFn: leave,
+          notify: (event, meta) => {
+            this.broadcastRoomEvent(event, {
+              pilotId: meta.id,
+              name: meta.name,
+              country: meta.country,
+              team: this.state?.players?.[meta.id]?.team ?? 0,
+              occupied: this.occupiedCount(),
+              now
+            })
+          },
+          onEmote: (meta, emoteId) => this.broadcastStealthEmote(meta, emoteId, now)
+        })
+        if (popDirty) this.rosterDirty = true
+      }
       if (this.rosterDirty && now - this.lastRosterPushAt >= 1500) {
         this.broadcastRoster(now)
       }
@@ -907,6 +957,23 @@ class MatchRoom {
       if (!session.sentRoster) {
         session.sentRoster = true
         this.sendRoster(session, now)
+      }
+      if (this.stealthPop?.isActive() && this.state && this.sessions.size > 0) {
+        const popDirty = this.stealthPop.step(this.state, this.slots, this.sessions.size, now, {
+          leaveFn: leave,
+          notify: (event, meta) => {
+            this.broadcastRoomEvent(event, {
+              pilotId: meta.id,
+              name: meta.name,
+              country: meta.country,
+              team: this.state?.players?.[meta.id]?.team ?? 0,
+              occupied: this.occupiedCount(),
+              now
+            })
+          },
+          onEmote: (meta, emoteId) => this.broadcastStealthEmote(meta, emoteId, now)
+        })
+        if (popDirty) this.rosterDirty = true
       }
       if (this.rosterDirty && now - this.lastRosterPushAt >= 1500) {
         this.broadcastRoster(now)
@@ -960,7 +1027,18 @@ class MatchRoom {
       this.nextTick = now + this.tick * 1000
       this.schedule()
     }
-    const id = this.state.shared ? this.slots.indexOf(null) : chooseSeat(this.state.players, role)
+    let id
+    if (this.state.shared) {
+      id = -1
+      for (let i = 0; i < this.slots.length; i++) {
+        if (!this.slots[i] && !this.stealthPop?.isStealthSeat(i)) { id = i; break }
+      }
+      if (id < 0 && this.stealthPop?.count()) {
+        id = this.stealthPop.evictOneForHuman(this.state, this.slots, now, { leaveFn: leave })
+      }
+    } else {
+      id = chooseSeat(this.state.players, role)
+    }
     if (id < 0 || id >= this.slots.length) return this.reject(session, 'Room full')
     join(this.state, id, role, pilot.name)
     if (this.state.lagComp) {
@@ -972,6 +1050,10 @@ class MatchRoom {
     session.controls = controls(this.state.players[id])
     session.receipts = shotReceipts()
     this.slots[id] = session
+    if (this.stealthPop?.isActive()) {
+      this.stealthPop.onHumanJoined(this.state, this.slots, this.sessions.size, now)
+      if (this.state.lagComp) recordWorld(this.state.lagComp, this.state, this.state.time * 1000)
+    }
     this.reportPresence(this.sessions.size === 1)
     if (fast) session.echo = role
     const colo = ingressColo(pilot.colo)
@@ -1134,6 +1216,23 @@ class MatchRoom {
           if (ended) this.drop(s, '', {silent: true})
         }
         if (this.state) this.state.events.length = 0
+      }
+      if (this.stealthPop?.isActive() && this.state && this.sessions.size > 0) {
+        const popDirty = this.stealthPop.step(this.state, this.slots, this.sessions.size, now, {
+          leaveFn: leave,
+          notify: (event, meta) => {
+            this.broadcastRoomEvent(event, {
+              pilotId: meta.id,
+              name: meta.name,
+              country: meta.country,
+              team: this.state?.players?.[meta.id]?.team ?? 0,
+              occupied: this.occupiedCount(),
+              now
+            })
+          },
+          onEmote: (meta, emoteId) => this.broadcastStealthEmote(meta, emoteId, now)
+        })
+        if (popDirty) this.rosterDirty = true
       }
       if (this.rosterDirty && now - this.lastRosterPushAt >= 1500) {
         this.broadcastRoster(now)

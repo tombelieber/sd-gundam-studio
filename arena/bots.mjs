@@ -1,4 +1,5 @@
 import { planClash, flyClash } from './bots-clash.mjs'
+import { botInputOpenWorld } from './bots-openworld.mjs'
 import { blocked, floorAt } from './map.mjs'
 import { center, range } from './sim-aim.mjs'
 import { assignment, intercept } from './sim-intercept.mjs'
@@ -183,6 +184,7 @@ function trigger(t, p, brain, linedUp, d) {
 }
 
 export function botInput(state, p, dt) {
+  if (state.shared) return botInputOpenWorld(state, p, dt)
   if (!p[pilot] || p[pilot].deaths !== p.deaths) {
     Object.defineProperty(p, pilot, { value: newPilot(state, p), configurable: true })
   }

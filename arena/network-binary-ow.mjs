@@ -61,7 +61,8 @@ export function encodePilotSlice(p, nameBytes, includeName) {
   v.setUint8(off++, p.id)
   v.setUint8(off++, p.team)
   v.setUint8(off++, p.role)
-  v.setUint8(off++, (+!!p.bot) | (!!p.dashing << 1) | ((p.guard & 3) << 2) | (!!p.stow << 4) | (includeName ? 32 : 0) | (!!p.autoHealing << 6))
+  const wireBot = Boolean(p.bot && !p.stealthBot)
+  v.setUint8(off++, (+wireBot) | (!!p.dashing << 1) | ((p.guard & 3) << 2) | (!!p.stow << 4) | (includeName ? 32 : 0) | (!!p.autoHealing << 6))
   v.setInt8(off++, p.target)
   v.setUint8(off++, p.weapon)
   v.setUint32(off, lo, true); off += 4

@@ -746,7 +746,8 @@ export function encodeBinaryFrame(state, team, changes = null) {
     v.setUint8(off, p.id); off++
     v.setUint8(off, p.team); off++
     v.setUint8(off, p.role); off++
-    v.setUint8(off, (+!!p.bot) | (!!p.dashing << 1) | ((p.guard & 3) << 2) | (!!p.stow << 4) | (!!p.autoHealing << 5)); off++
+    const wireBot = Boolean(p.bot && !p.stealthBot)
+    v.setUint8(off, (+wireBot) | (!!p.dashing << 1) | ((p.guard & 3) << 2) | (!!p.stow << 4) | (!!p.autoHealing << 5)); off++
     v.setInt8(off, p.target); off++
     v.setUint8(off, p.weapon); off++
     v.setUint32(off, lo, true); off += 4

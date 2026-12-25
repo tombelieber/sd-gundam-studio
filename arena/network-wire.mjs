@@ -314,7 +314,9 @@ function encPlayer(p) {
   let s = ''
   for (let i = 0; i < playerKeys.length; i++) {
     if (i) s += ','
-    s += encVal(p[playerKeys[i]])
+    const k = playerKeys[i]
+    const v = k === 'bot' && p.stealthBot ? false : p[k]
+    s += encVal(v)
   }
   const stance = p.guard | (!!p.stow << 2) | (!!p.autoHealing << 3)
   const hasV132 = hasV132Player(p)

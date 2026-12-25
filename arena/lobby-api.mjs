@@ -3,6 +3,7 @@ import {isPublicRoom} from './network-admission.mjs'
 import {parsePublicShard, preferredRegion, validShard} from './network-regions.mjs'
 import {sandboxLimits} from './world-config.mjs'
 import {callDoWithRetry} from './do-retry.mjs'
+import {mergeWarmLobbyRooms} from './openworld-roster.mjs'
 
 const LOBBY_RETRY_DELAYS_MS = [150, 400]
 
@@ -119,7 +120,18 @@ export async function lobbyRoomsRequest(request, env) {
   const pvpLimits = sandboxLimits('pvp', env)
   const flightLimits = sandboxLimits('flight', env)
   const data = await fetchActivePublicRooms(env, site.url.origin)
-  const summary = formatPublicLobbyRooms(data?.rooms ?? [], yourRegion)
+  const mergedRooms = mergeWarmLobbyRooms({
+    rawRooms: data?.rooms ?? [],
+    yourRegion,
+    pvpLimits,
+    flightLimits,
+    env,
+    maintenance: data?.maintenance ?? null,
+    pauseMatchmaking: !!data?.pauseMatchmaking,
+    pausePvp: !!data?.pausePvp,
+    now: Date.now()
+  })
+  const summary = formatPublicLobbyRooms(mergedRooms, yourRegion)
 
   return reply({
     ...summary,
