@@ -38,6 +38,10 @@ function remoteInto(out, p, a, b, fraction, maxJump = 6) {
 
 const HIST_CAP = 64
 const HIST_MASK = HIST_CAP - 1
+const HARD_TELEPORT_DIST = 36
+const STALE_RESET_AGE = 2.0
+const STALE_RESET_DT = 0.5
+const VISUAL_ERROR_DECAY_RATE = 15.4 // ~45ms half-life exponential damper
 
 function predictor(tick) {
   let local, base, clock = 0, errX = 0, errY = 0, errZ = 0
@@ -96,7 +100,7 @@ function predictor(tick) {
             move(replayed, entry.input, entry.dt / steps, flight, frame.damageChunks, frame.airspace)
           }
         }
-        if (distance(replayed, local) > 4) return reset(p)
+        if (frame.reset === true || distance(replayed, local) > HARD_TELEPORT_DIST) return reset(p)
         errX = replayed.x - local.x
         errY = replayed.y - local.y
         errZ = replayed.z - local.z
@@ -116,7 +120,7 @@ function predictor(tick) {
       est.z = local.z + local.vz * delta
       estimate = est
     }
-    if (distance(estimate, p) > 4) return reset(p)
+    if (frame.reset === true || distance(estimate, p) > HARD_TELEPORT_DIST) return reset(p)
     errX = p.x - estimate.x
     errY = p.y - estimate.y
     errZ = p.z - estimate.z
@@ -125,7 +129,7 @@ function predictor(tick) {
   }
 
   function correct(dt, damageChunks, airspace) {
-    const k = 1 - Math.exp(-dt * 16)
+    const k = 1 - Math.exp(-dt * VISUAL_ERROR_DECAY_RATE)
     let x = errX * k, y = errY * k, z = errZ * k
     const mag = Math.hypot(x, y, z)
     if (mag < .0001) return
@@ -435,7 +439,7 @@ export function smoother() {
         players[i] = predict(latest, {...p, yaw: headingYaw, pitch: headingPitch}, null, dt, true)
         continue
       }
-      players[i] = predict(latest, p, input, dt, age > .3 || dt > .16)
+      players[i] = predict(latest, p, input, dt, latest.reset === true || age > STALE_RESET_AGE || dt > STALE_RESET_DT)
     }
     if (slab && simdIdx.length > 0) {
       const count = simdIdx.length

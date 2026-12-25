@@ -9,6 +9,18 @@ import {edgeCode, shotClock} from './network-receipts.mjs'
 import {inputStream} from './network-input.mjs'
 import {networkMonitor} from './network-monitor.mjs'
 import {sameLogin} from './auth-binding.mjs'
+import {openWebTransport, QUIC_FALLBACK_TIMEOUT_MS} from './transport-quic.mjs'
+
+function resolveQuicUrl(explicitUrl) {
+  if (typeof explicitUrl === 'string' && explicitUrl.startsWith('https://')) return explicitUrl
+  try {
+    const q = new URLSearchParams(globalThis.location?.search || '').get('quic')
+    if (!q) return null
+    if (q.startsWith('https://')) return q
+    if (/^[a-zA-Z0-9.-]+(:\d+)?(\/.*)?$/.test(q)) return 'https://' + q
+  } catch {}
+  return null
+}
 
 export function createRoom(relay = false, region) {
   const bytes = crypto.getRandomValues(new Uint8Array(16))
@@ -22,6 +34,7 @@ export function createRoom(relay = false, region) {
 
 export async function connect({
   room = 'quick', role = 0, unit = 0, binding, region, slot = null, binary = 'auto', reconnect = false,
+  quicUrl = null, quicTimeoutMs = QUIC_FALLBACK_TIMEOUT_MS,
   onReady, onFrame, onClose, onNotice, onChat, onEmote, onRoster, onReplay, signal
 }) {
   if (!validRoom(room)) throw Error('Invalid room')
@@ -31,6 +44,23 @@ export async function connect({
   const clash = isClash(room)
   const maxSeats = flight ? flightCapacity : capacity
   signal?.throwIfAborted()
+  const activeQuicUrl = resolveQuicUrl(quicUrl)
+  let quicLink = null
+  if (activeQuicUrl && typeof globalThis.WebTransport === 'function') {
+    openWebTransport({
+      quicUrl: activeQuicUrl,
+      timeoutMs: quicTimeoutMs,
+      onBinary: bytes => {
+        if (!bytes) return
+        if (onFrame && quicLink?.mode === 'quic') {
+          quicLink._lastDatagramAt = performance.now()
+        }
+      },
+      onClose: () => { quicLink = null }
+    }).then(link => {
+      if (link?.mode === 'quic') quicLink = link
+    }).catch(() => { quicLink = null })
+  }
   const url = new URL('/battle/' + room, location.href)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   if (![0, 1, 2].includes(role)) throw Error('Invalid role')
@@ -462,8 +492,9 @@ export async function connect({
         }
         const api = {
           room, id, send, sendChat, sendEmote, sendShield, requestClip,
+          transport: () => quicLink?.mode === 'quic' ? 'quic' : 'websocket',
           country: () => myCountry, roster: rosterSnapshot,
-          close: abort, diagnostics, report, routeInfo, worldInfo, feedback
+          close: () => { quicLink?.close?.(); quicLink = null; abort() }, diagnostics, report, routeInfo, worldInfo, feedback
         }
         onReady?.(api)
         resolve(api)

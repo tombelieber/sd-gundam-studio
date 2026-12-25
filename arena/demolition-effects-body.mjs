@@ -13,9 +13,9 @@ export const towerGravity=9.81
 const towerFloorAt=(x,z,r,rows,y,h)=>floorAt(x,z,r,rows,y,h,undefined,true)
 
 // Independent circular pools keep showers of glass from evicting major
-// pieces. 48 tower slots allow up to 6 concurrent skyscrapers to collapse
-// without mid-air ring-buffer eviction.
-export const limits={wall:40,stone:260,glass:280,tower:48}
+// pieces. 96 tower slots allow up to 12 concurrent multi-bay skyscrapers to
+// collapse without mid-air ring-buffer eviction.
+export const limits={wall:40,stone:260,glass:280,tower:96}
 
 // Allocate every field once so a late contact cannot change the layout of
 // hundreds of active fragments during the first tower collapse.
@@ -27,6 +27,7 @@ function body(){
     floor:-Infinity,ground:-Infinity,floorCap:Infinity,lastX:Infinity,lastZ:Infinity,radius:0,
     angle:0,torque:0,toppleAngle:0,
     site:0,lower:0,upper:0,duration:0,crush:0,buildingId:0,grid:null,full:false,
+    restX:0,restZ:0,restW:0,restD:0,clipMinX:0,clipMaxX:0,clipMinZ:0,clipMaxZ:0,
     tower:false,loaded:false,slab:false,chip:false,wet:false,defer:false,asleep:false,basePivot:false
   }
 }
@@ -50,7 +51,10 @@ function flatten(b){
 export function fragments(kind,group){
   const pool=Array.from({length:limits[kind]},body)
   const tower=kind==='tower',large=tower||kind==='wall',glass=kind==='glass'
-  const meta=tower?Array.from({length:limits[kind]},()=>({buildingId:0,grid:null,full:false})):null
+  const meta=tower?Array.from({length:limits[kind]},()=>({
+    buildingId:0,grid:null,full:false,
+    restX:0,restZ:0,restW:0,restD:0,clipMinX:0,clipMaxX:0,clipMinZ:0,clipMaxZ:0
+  })):null
   if(meta)group.meta=meta
   const delta=new Quaternion()
   const impact={x:0,z:0,dx:0,dz:0,extent:0,vertex:V()}
@@ -74,6 +78,8 @@ export function fragments(kind,group){
     b.buildingId=0
     b.grid=null
     b.full=false
+    b.restX=b.restZ=b.restW=b.restD=0
+    b.clipMinX=b.clipMaxX=b.clipMinZ=b.clipMaxZ=0
     b.hinge=0
     b.angle=0
     b.torque=0
@@ -337,6 +343,14 @@ export function fragments(kind,group){
         m.buildingId=b.buildingId
         m.grid=b.grid
         m.full=b.full
+        m.restX=b.restX
+        m.restZ=b.restZ
+        m.restW=b.restW
+        m.restD=b.restD
+        m.clipMinX=b.clipMinX
+        m.clipMaxX=b.clipMaxX
+        m.clipMinZ=b.clipMinZ
+        m.clipMaxZ=b.clipMaxZ
       }
     }
     live=remaining
@@ -344,8 +358,16 @@ export function fragments(kind,group){
     group.upload(count)
   }
   function clear(){
-    for(const b of pool){b.life=b.age=0;b.grid=null;b.buildingId=0;b.full=false}
-    if(meta)for(const m of meta){m.buildingId=0;m.grid=null;m.full=false}
+    for(const b of pool){
+      b.life=b.age=0;b.grid=null;b.buildingId=0;b.full=false
+      b.restX=b.restZ=b.restW=b.restD=0
+      b.clipMinX=b.clipMaxX=b.clipMinZ=b.clipMaxZ=0
+    }
+    if(meta)for(const m of meta){
+      m.buildingId=0;m.grid=null;m.full=false
+      m.restX=m.restZ=m.restW=m.restD=0
+      m.clipMinX=m.clipMaxX=m.clipMinZ=m.clipMaxZ=0
+    }
     cursor=live=0
     group.upload(0)
   }

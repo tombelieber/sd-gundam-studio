@@ -1,0 +1,26 @@
+app = "sd-gundam-quic-hkg"
+primary_region = "hkg"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  BIND_ADDR = "0.0.0.0:4433"
+  TICK_HZ = "60"
+
+[[services]]
+  internal_port = 4433
+  protocol = "udp"
+  [[services.ports]]
+    port = 4433
+
+[[services]]
+  internal_port = 4433
+  protocol = "tcp"
+  [[services.ports]]
+    port = 443
+    handlers = ["tls"]
+
+[vm]
+  size = "shared-cpu-2x"
+  memory = "1024mb"

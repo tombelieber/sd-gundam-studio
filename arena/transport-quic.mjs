@@ -53,7 +53,7 @@ function toUint8(data) {
   return null
 }
 
-async function openWebTransport({
+export async function openWebTransport({
   quicUrl,
   ticket = null,
   serverCertificateHashes = null,

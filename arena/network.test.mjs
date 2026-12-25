@@ -272,6 +272,8 @@ test('during a packet gap local prediction respects deck cover and stops extrapo
     assert.equal(view.y, 0)
   }
   assert(closest < pilot.z - 1)
+  // Stay smoothly extrapolated across short packet stalls (0.4s); only reset past 2.0s stale cap.
+  for (let i = 0; i < 65; i++) s.sample(tick, input, 0)
   assert.equal(s.sample(tick, input, 0).players[0].z, pilot.z)
 })
 

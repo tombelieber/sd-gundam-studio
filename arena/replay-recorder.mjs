@@ -272,6 +272,10 @@ export function createReplayRecorder({
 
     const uploadPromise = (async () => {
       try {
+        // Yield out of the live 60Hz BattleRoom tick before gzipping 120s segments.
+        if (reason === 'segment') {
+          await new Promise(resolve => setTimeout(resolve, 0))
+        }
         const gz = await gzipReplayContainer({
           flags,
           tickHz: recordHz,

@@ -161,10 +161,17 @@ const fragmentShader=`
       vec3 frame=vec3(.21,.25,.27)*(.69+.36*paneNoise)*light;
       color=mix(frame,face,glass*mix(.65,1.,skin.z));
       if(course.x<.5){
-        // Keep generic falling towers matched to Hong Kong's slate-teal
-        // photogrammetry facades and darken progressively under shear stress.
-        vec3 slate=vec3(dot(color,vec3(.28,.59,.13)))*vec3(.92,.99,1.03);
-        color=mix(color,slate,.42)*(1.-.18*distress-.22*crush);
+// Keep generic falling towers matched to Hong Kong's architectural palette
+        // (warm limestone/concrete, cool glass-curtain, muted terracotta) using a
+        // deterministic per-tower seed so un-surveyed buildings never pop to one
+        // uniform slate-teal box.
+        float pTone=grain(vec3(skin.y*13.7,floor(world.x*.05),floor(world.z*.05)));
+        vec3 warmConcrete=vec3(.62,.57,.50);
+        vec3 coolGlass=vec3(.44,.52,.58);
+        vec3 terra=vec3(.56,.46,.41);
+        vec3 facadeTint=pTone<.38?warmConcrete:pTone<.76?coolGlass:terra;
+        vec3 matched=vec3(dot(color,vec3(.28,.59,.13)))*facadeTint*1.75;
+        color=mix(color,matched,.48)*(1.-.18*distress-.22*crush);
       }
       if(course.x>.5){
         // The initial reflection survives until the adjacent fastenings
@@ -603,8 +610,10 @@ function makeRubbleMeshNodeMaterial(rt, uniforms, isTower = true) {
       const frame = vec3(0.21, 0.25, 0.27).mul(float(0.69).add(paneNoise.mul(0.36))).mul(light)
       col.assign(mix(frame, face, glass.mul(mix(0.65, 1.0, vSkin.z))))
       If(vCourse.x.lessThan(0.5), () => {
-        const slate = vec3(dot(col, vec3(0.28, 0.59, 0.13))).mul(vec3(0.92, 0.99, 1.03))
-        col.assign(mix(col, slate, 0.42).mul(float(1.0).sub(distress.mul(0.18)).sub(crush.mul(0.22))))
+        const pTone = grain(vec3(vSkin.y.mul(13.7), floor(vWorld.x.mul(0.05)), floor(vWorld.z.mul(0.05))))
+        const facadeTint = pTone.lessThan(0.38).select(vec3(0.62, 0.57, 0.50), pTone.lessThan(0.76).select(vec3(0.44, 0.52, 0.58), vec3(0.56, 0.46, 0.41)))
+        const matched = vec3(dot(col, vec3(0.28, 0.59, 0.13))).mul(facadeTint).mul(1.75)
+        col.assign(mix(col, matched, 0.48).mul(float(1.0).sub(distress.mul(0.18)).sub(crush.mul(0.22))))
       }).Else(() => {
         const bevel = smoothstep(0.336, 0.367, min(abs(vGrid.x), abs(vGrid.z)))
         const baseTint = vCourse.x.greaterThan(3.5).select(vec3(0.145, 0.122, 0.104), vec3(0.092, 0.119, 0.175))

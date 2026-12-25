@@ -92,7 +92,7 @@ function footprint(g){
 function emitTiers(towers,g,c,start,layers,x,z,width,depth,yaw,site,angle,quality,full=false,reduced=false){
   // Broad, shallow structures fail in bays instead of flying as one roof.
   const nx=Math.min(3,Math.ceil(width/19)),nz=Math.min(3,Math.ceil(depth/19))
-  const tiers=Math.min(reduced||quality===0?3:8,layers,Math.floor(16/(nx*nz)))
+  const tiers=Math.min(reduced||quality===0?3:8,layers,Math.max(1,Math.floor(32/(nx*nz))))
   const dx=Math.cos(angle),dz=Math.sin(angle)
   const totalH=Math.max(g.ch,layers*g.ch)
   const spanH=Math.max(.01,g.ny*g.ch)
@@ -106,6 +106,8 @@ function emitTiers(towers,g,c,start,layers,x,z,width,depth,yaw,site,angle,qualit
   const basePivot=start===0
   const toppleAngle=reduced?.34:Math.min(.78,.58+.16*seed(c.building+49))
   const surveyProfile=site>=1&&site<=3
+  const clipMinX=x-width*.5,clipMaxX=x+width*.5
+  const clipMinZ=z-depth*.5,clipMaxZ=z+depth*.5
   for(let i=0;i<tiers;i++){
     const low=Math.floor(layers*i/tiers),high=Math.floor(layers*(i+1)/tiers)
     const height=(high-low)*g.ch,radius=(high+low)*g.ch*.5
@@ -120,6 +122,8 @@ function emitTiers(towers,g,c,start,layers,x,z,width,depth,yaw,site,angle,qualit
     for(let j=0;j<nx*nz;j++){
       const key=c.building*419+i*13+j*37
       const u=((j%nx+.5)/nx-.5)*tierW,v=((Math.floor(j/nx)+.5)/nz-.5)*tierD
+      const rx=x+Math.cos(yaw)*u+Math.sin(yaw)*v
+      const rz=z-Math.sin(yaw)*u+Math.cos(yaw)*v
       const b=towers.take(key,-lag,9.5,Number(c.glass))
       // Original storey heights remain fixed in the falling section's
       // local frame, so its setbacks follow the roof as it tips.
@@ -127,12 +131,19 @@ function emitTiers(towers,g,c,start,layers,x,z,width,depth,yaw,site,angle,qualit
       b.buildingId=g.id
       b.grid=g
       b.full=full
+      b.restX=rx
+      b.restZ=rz
+      b.restW=tierW/nx
+      b.restD=tierD/nz
+      b.clipMinX=clipMinX
+      b.clipMaxX=clipMaxX
+      b.clipMinZ=clipMinZ
+      b.clipMaxZ=clipMaxZ
       b.lower=surveyProfile?(baseY+low*g.ch)/g.site.h:(baseY+low*g.ch-g.ground)/spanH
       b.upper=surveyProfile?(baseY+high*g.ch)/g.site.h:(baseY+high*g.ch-g.ground)/spanH
       b.size.set(tierW*.99/nx,height,tierD*.99/nz)
       b.rotation.setFromAxisAngle(up,yaw)
-      b.p.set(x+Math.cos(yaw)*u+Math.sin(yaw)*v,baseY+radius,
-        z-Math.sin(yaw)*u+Math.cos(yaw)*v)
+      b.p.set(rx,baseY+radius,rz)
       b.radius=radius
       b.face.set(dx,0,dz)
       b.axis.set(dz,0,-dx)

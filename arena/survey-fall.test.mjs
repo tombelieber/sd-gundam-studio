@@ -284,22 +284,22 @@ test('up to 4 concurrent landmarks and normal buildings render simultaneously wh
 
   const skins = scene.children.filter(o => o.name === 'Released survey facade')
   const visibleSkins = skins.filter(o => o.visible)
-  assert.equal(visibleSkins.length, 4, 'bounded 4-slot pool must render 4 concurrent photogrammetry skins')
-  // All 4 slot materials share the exact same shader program cache key (single WebGLProgram!)
+  assert.equal(visibleSkins.length, 5, '12-slot pool must render all 5 concurrent photogrammetry skins')
+  // All slot materials share the exact same shader program cache key (single WebGLProgram!)
   const cacheKeys = new Set(visibleSkins.map(s => s.material.customProgramCacheKey()))
   assert.equal(cacheKeys.size, 1)
   // Both district 2 and district 5 atlases are bound concurrently across different slots
   const maps = new Set(visibleSkins.map(s => s.material.map))
   assert.ok(maps.has(dist2.material.map) && maps.has(dist5.material.map))
-  // Generic Falling tower stays visible ONLY for overflow building 104 and un-surveyed building 105
+  // Generic Falling tower stays visible ONLY for un-surveyed building 105
   assert.equal(towerGroup.mesh.visible, true)
   const hide = towerGroup.mesh.geometry.attributes.hide
-  assert.deepEqual(Array.from(hide.array.slice(0, 7)), [1, 1, 1, 1, 1, 0, 0])
+  assert.deepEqual(Array.from(hide.array.slice(0, 7)), [1, 1, 1, 1, 1, 1, 0])
   // Data buffer is never mutated by per-instance hiding
   assert.equal(data[8], 8)
   assert.equal(data[2 * 16 + 8], 8)
 
-  // Once overflow & un-surveyed finish (only the 4 covered buildings remain), generic batch hides completely
+  // Once un-surveyed finishes, generic batch hides completely
   towerGroup.upload(5)
   released.update(towerGroup)
   assert.equal(towerGroup.mesh.visible, false)
@@ -388,10 +388,10 @@ test('district detail reload, invalidation, unavailable fallback and LRU evictio
   assert.equal(towerGroup.mesh.visible, true)
   assert.equal(skin.visible, false)
 
-  // Bounded LRU cache (12 entries): cycling 15 distinct buildings must evict & dispose >= 3 old skins
+  // Bounded LRU cache (24 entries): cycling 28 distinct buildings must evict & dispose >= 3 old skins
   const lruTris = []
   const lruGrids = []
-  for (let n = 0; n < 15; n++) {
+  for (let n = 0; n < 28; n++) {
     const left = n * 20
     lruGrids.push({ id: 500 + n, districtId: 2, left, back: 0, nx: 1, ny: 3, nz: 1, cw: 8, ch: 5, cd: 8, ground: 0, site: { h: 15 } })
     lruTris.push([[left + 2, 2, 2], [left + 6, 2, 2], [left + 4, 12, 4], 5])
@@ -399,7 +399,7 @@ test('district detail reload, invalidation, unavailable fallback and LRU evictio
   const lruDist = makeFloatDistrict(light, lruTris)
   current = lruDist
   let evicted = 0
-  for (let n = 0; n < 15; n++) {
+  for (let n = 0; n < 28; n++) {
     const g = lruGrids[n]
     towerGroup.data.set([g.left + 4, 7.5, 4, 4, 0, 0, 0, 1, 8, 15, 8, -0.1, 0, 0, 1, 0], 0)
     meta[0] = { buildingId: g.id, grid: g, full: true }
@@ -407,7 +407,7 @@ test('district detail reload, invalidation, unavailable fallback and LRU evictio
     released.update(towerGroup)
     skin.geometry.addEventListener('dispose', () => evicted++)
   }
-  assert.ok(evicted >= 3, `expected >= 3 LRU evictions across 15 buildings, got ${evicted}`)
+  assert.ok(evicted >= 3, `expected >= 3 LRU evictions across 28 buildings, got ${evicted}`)
 
   released.dispose()
   rubble.dispose()
@@ -592,7 +592,7 @@ test('WebGPU fallingSurvey keeps dropBase/dropLimit/dropCount non-enumerable and
     assert.equal(liveSkins[0].material.dropCount, 1)
     assert.equal(liveSkins[1].material.dropCount, 1)
     assert.equal(liveSkins[0].material.dropBase, 0)
-    assert.equal(liveSkins[1].material.dropBase, 64)
+    assert.equal(liveSkins[1].material.dropBase, 128)
     for (const skin of liveSkins) {
       assert.equal(skin.receiveShadow, true)
       assert.equal(enumKeys(skin.material), prewarmKey, 'live collapse slot material cache key must match prewarm sample 100%')

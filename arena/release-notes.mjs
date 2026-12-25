@@ -26,10 +26,10 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-26-extreme-engine-killcam-pro-ai-v138',
-    version: 'v1.38',
+    id: '2026-12-26-real-collapse-zero-rubberband-v139',
+    version: 'v1.39',
     date: '2026-12-26',
-    category: 'combat',
+    category: 'physics',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -39,6 +39,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'True-Facade Multi-Bay Tower Collapse & Smoother Low-Lag Movement',
+      'zh-HK': '真實外牆大樓倒塌修復・消除回帶拉扯・12 座大樓同步坍塌',
+      'zh-TW': '真實外牆大樓倒塌修復・消除回帶拉扯・12 座大樓同步坍塌',
+      'zh-CN': '真实外墙大楼倒塌修复・消除回带拉扯・12 座大楼同步坍塌',
+      ja: '実写ビル倒壊の品質修正・位置巻き戻り軽減・12棟同時倒壊対応',
+      ko: '실사 외벽 빌딩 붕괴 수정 · 위치 튐 완화 · 12개 동시 붕괴 지원',
+      th: 'แก้ปัญหาตึกถล่มสลับโมเดล · ลดอาการวาร์ปกลับ · รองรับตึกถล่มพร้อมกัน 12 หลัง'
+    },
+    summary: {
+      en: 'Wide multi-bay skyscrapers and partial wings now collapse with their exact original facades instead of switching to generic blocks, supporting up to 12 simultaneous falling buildings with exposed floor-slab edges. Online movement now absorbs brief wireless packet stalls smoothly instead of snapping pilots backward.',
+      'zh-HK': '闊身多跨距大樓同局部斷翼倒塌現已保留原本真實外牆與玻璃幕牆，唔再喺倒塌一刻突變成通用方盒；支援多達 12 座大樓同步倒塌並加入斷裂樓板細節。連線飛行亦全面消除短暫波動造成嘅突然回帶拉扯，移動更順滑穩定。',
+      'zh-TW': '寬幅多跨距大樓與局部斷翼倒塌現已保留原本真實外牆與玻璃帷幕，不再於倒塌瞬間突變成通用方盒；支援多達 12 座大樓同步倒塌並加入斷裂樓板細節。連線飛行亦全面消除短暫波動造成的突然回帶拉扯，移動更順暢穩定。',
+      'zh-CN': '宽幅多跨距大楼与局部断翼倒塌现已保留原本真实外墙与玻璃幕墙，不再于倒塌瞬间突变成通用方盒；支持多达 12 座大楼同步倒塌并加入断裂楼板细节。联机飞行亦全面消除短暂波动造成的突然回带拉扯，移动更顺畅稳定。',
+      ja: 'ワイドな多スパン高層ビルや部分崩落でも元の実写ファサードを保ったまま倒壊するようになり、汎用ボックスへの切り替わりを解消しました。最大12棟の同時倒壊と断面スラブ表現に対応し、通信ゆらぎ時の急な位置巻き戻りも滑らかに吸収します。',
+      ko: '넓은 다중 베이 고층 빌딩과 부분 붕괴 시 일반 박스로 바뀌던 문제를 해결해 원래 실사 외벽 그대로 무너집니다. 최대 12개 동시 붕괴와 노출 슬라브 단면을 지원하며, 짧은 네트워크 지연 시 뒤로 튕기는 현상을 부드럽게 흡수합니다.',
+      th: 'ตึกกว้างหลายช่วงเสาและปีกตึกที่ถล่มบางส่วนจะคงพื้นผิวอาคารเดิมไว้โดยไม่สลับเป็นกล่องทั่วไป รองรับการถล่มพร้อมกันสูงสุด 12 หลังพร้อมขอบพื้นคอนกรีตฉีกขาด และลดอาการกระตุกดีดกลับระหว่างการเชื่อมต่อไม่เสถียร'
+    },
+    highlights: {
+      en: [
+        'True-facade destruction: wide multi-bay towers and sheared wings keep their real photographic walls throughout toppling, with matched architectural palettes on outer buildings and exposed slab edges.',
+        'Expanded collapse capacity: up to 12 buildings can now fall concurrently without dropping back to stand-in blocks or stalling rendering.',
+        'Smoother online movement: brief connection stalls are blended gradually with exponential smoothing instead of hard backward snaps, while long match highlights compress off the live game loop.'
+      ],
+      'zh-HK': [
+        '真實外牆全程倒塌：多跨距大樓與局部斷翼保留原貌實景外牆，外圍建築亦匹配原本色調，斷口補齊樓板結構細節。',
+        '倒塌容量升級至 12 座：多座高樓同時坍塌都唔會跌返通用模型，亦唔會引發畫面卡頓。',
+        '連線零突兀回帶：遇到短暫網絡延遲會以柔和衰減平滑修正，取代硬拉回原位；長局重播改為離峰壓縮唔阻擋戰鬥更新。'
+      ],
+      'zh-TW': [
+        '真實外牆全程倒塌：多跨距大樓與局部斷翼保留原貌實景外牆，外圍建築亦匹配原本色調，斷口補齊樓板結構細節。',
+        '倒塌容量升級至 12 座：多座高樓同時坍塌都不會退回通用模型，也不會引發畫面卡頓。',
+        '連線零突兀回帶：遇到短暫網路延遲會以柔和衰減平滑修正，取代硬拉回原位；長局重播改為離峰壓縮不阻擋戰鬥更新。'
+      ],
+      'zh-CN': [
+        '真实外墙全程倒塌：多跨距大楼与局部断翼保留原貌实景外墙，外围建筑亦匹配原本色调，断口补齐楼板结构细节。',
+        '倒塌容量升级至 12 座：多座高楼同时坍塌都不会退回通用模型，也不会引发画面卡顿。',
+        '联机零突兀回带：遇到短暂网络延迟会以柔和衰减平滑修正，取代硬拉回原位；长局重播改为离峰压缩不阻挡战斗更新。'
+      ],
+      ja: [
+        '実写外装のまま倒壊：多スパンビルや部分崩落も元の外観を保ち、外周ビルも色調を維持しつつ断面スラブを表現。',
+        '同時倒壊数を12棟へ拡張：連続倒壊時でも簡易モデルへの切り替わりや描画停止を抑止。',
+        '巻き戻り軽減：一時的な通信遅延を指数減衰で滑らかに吸収し、リプレイ圧縮を試合更新から分離。'
+      ],
+      ko: [
+        '실사 외벽 유지 붕괴: 다중 베이 빌딩과 부분 붕괴도 원래 외관을 유지하며 외곽 건물도 색상 톤과 단면 슬라브를 보존합니다.',
+        '동시 붕괴 12동 확장: 여러 건물이 동시에 무너져도 대체 박스로 바뀌거나 멈추지 않습니다.',
+        '부드러운 온라인 이동: 짧은 지연 시 갑작스러운 되감기 대신 완만한 보정을 적용하고 리플레이 압축을 별도 처리합니다.'
+      ],
+      th: [
+        'ตึกถล่มด้วยพื้นผิวเดิมจริง: ตึกหลายช่วงเสาและปีกตึกคงลายเดิมตลอดการล้ม พร้อมโทนสีที่ตรงกันและขอบพื้นปูน',
+        'ขยายเป็น 12 หลังพร้อมกัน: รองรับการพังทลายต่อเนื่องโดยไม่สลับกลับเป็นกล่องชั่วคราวหรือกระตุก',
+        'เคลื่อนไหวออนไลน์ลื่นไหล: ดูดซับความหน่วงสั้นๆ แบบนุ่มนวลแทนการวาร์ปถอยหลัง และแยกการบีบอัดรีเพลย์ออกจากลูปหลัก'
+      ]
+    },
+    tip: {
+      en: { keys: ['1', 'Q', 'TAB'], text: 'Target base corners on wide towers to watch real multi-bay facades peel and topple intact.' },
+      'zh-HK': { keys: ['1', 'Q', 'TAB'], text: '試下集中打爆闊身大樓底部角落，可以睇到原本真實外牆分段撕裂倒塌。' },
+      'zh-TW': { keys: ['1', 'Q', 'TAB'], text: '試著集中打爆寬幅大樓底部角落，可以看到原本真實外牆分段撕裂倒塌。' },
+      'zh-CN': { keys: ['1', 'Q', 'TAB'], text: '试着集中打爆宽幅大楼底部角落，可以看到原本真实外墙分段撕裂倒塌。' },
+      ja: { keys: ['1', 'Q', 'TAB'], text: '広いビルの基部を集中攻撃すると、実写外装のまま分割倒壊する様子を確認できます。' },
+      ko: { keys: ['1', 'Q', 'TAB'], text: '넓은 빌딩의 하단 모서리를 집중 공격하면 실사 외벽 그대로 분리되어 무너집니다.' },
+      th: { keys: ['1', 'Q', 'TAB'], text: 'เล็งทำลายมุมฐานของตึกกว้างเพื่อดูพื้นผิวอาคารเดิมฉีกขาดและล้มลงอย่างสมจริง' }
+    }
+  },
+  {
+    id: '2026-12-26-extreme-engine-killcam-pro-ai-v138',
+    version: 'v1.38',
+    date: '2026-12-26',
+    category: 'combat',
+    featured: false,
+    badge: {
+      en: 'COMBAT',
+      'zh-HK': '戰鬥',
+      'zh-TW': '戰鬥',
+      'zh-CN': '战斗',
+      ja: '戦闘',
+      ko: '전투',
+      th: 'การต่อสู้'
     },
     title: {
       en: '8s 3D Kill-Cam Share & MP4 Export, Smarter AI Pilots, Destructible Towers & Next-Gen Audio',

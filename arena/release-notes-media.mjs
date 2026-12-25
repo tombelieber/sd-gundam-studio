@@ -7,6 +7,40 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-26-real-collapse-zero-rubberband-v139': Object.freeze([
+    {
+      id: 'v139-collapse-netcode-fix',
+      kind: 'single',
+      src: M('v139-collapse-netcode-fix.webp'),
+      tag: {
+        en: 'TRUE COLLAPSE · ZERO RUBBER-BAND',
+        'zh-HK': '真實倒塌・順滑連線',
+        'zh-TW': '真實倒塌・順暢連線',
+        'zh-CN': '真实倒塌・顺畅联机',
+        ja: '実写倒壊・低遅延移動',
+        ko: '실사 붕괴 · 부드러운 이동',
+        th: 'ตึกถล่มจริง · เคลื่อนไหวลื่นไหล'
+      },
+      title: {
+        en: 'Real Multi-Bay Facades Throughout Collapse & Smooth Wireless Recovery',
+        'zh-HK': '多跨距大樓真實外牆倒塌・12 座同步坍塌・消除突然回帶',
+        'zh-TW': '多跨距大樓真實外牆倒塌・12 座同步坍塌・消除突然回帶',
+        'zh-CN': '多跨距大楼真实外墙倒塌・12 座同步坍塌・消除突然回带',
+        ja: '多スパンビルの実写倒壊と通信遅延時の滑らかな補正',
+        ko: '다중 베이 빌딩 실사 외벽 붕괴 및 네트워크 지연 완화',
+        th: 'ตึกหลายช่วงเสาถล่มด้วยพื้นผิวจริงและลดอาการดีดกลับ'
+      },
+      caption: {
+        en: 'Hardware-rendered verification: wide multi-bay skyscrapers and sheared wings keep their exact facades during collapse with up to 12 simultaneous falling structures and smooth drift-free online movement.',
+        'zh-HK': '實機硬體繪圖驗證：闊身大樓同局部斷翼全程保留真實外牆，支援 12 座大樓同步坍塌並以柔和衰減消除網絡回帶拉扯。',
+        'zh-TW': '實機硬體繪圖驗證：寬幅大樓與局部斷翼全程保留真實外牆，支援 12 座大樓同步坍塌並以柔和衰減消除網路回帶拉扯。',
+        'zh-CN': '实机硬件绘图验证：宽幅大楼与局部断翼全程保留真实外墙，支持 12 座大楼同步坍塌并以柔和衰减消除网络回带拉扯。',
+        ja: '実機描画確認：幅広いビルや部分崩落も元の外観を維持し、最大12棟の同時倒壊と滑らかなオンライン補正を実現。',
+        ko: '실제 하드웨어 렌더링 확인: 넓은 빌딩과 부분 붕괴 시 외벽을 유지하고 최대 12동 동시 붕괴와 부드러운 온라인 보정을 제공합니다.',
+        th: 'ตรวจสอบบนฮาร์ดแวร์จริง: ตึกกว้างและปีกตึกคงพื้นผิวเดิมขณะถล่ม รองรับ 12 หลังพร้อมกันและชดเชยอาการหน่วงอย่างนุ่มนวล'
+      }
+    }
+  ]),
   '2026-12-26-extreme-engine-killcam-pro-ai-v138': Object.freeze([
     {
       id: 'v138-extreme-engine',
