@@ -90,11 +90,13 @@ import {androidChromeIntentUrl,copyTextWithFallback,playShareUrl} from './auth-u
 let killCamModP=null
 const loadKillCamMod=()=>(killCamModP??=import('./killcam-highlight.mjs'))
 import {isValidPlayableUnit,resolveUnitChassis} from './unit-kit-resolver.mjs'
+import {initSimWasm} from './sim-wasm-host.mjs'
 
 for(const type of ['gesturestart','gesturechange']){
   document.addEventListener(type,e=>e.preventDefault(),{passive:false})
 }
 const paths=JSON.parse(el('paths').textContent)
+const simWasmInitP=paths.simCoreWasm?initSimWasm(paths.simCoreWasm).catch(()=>null):Promise.resolve(null)
 const settings=preferences()
 const opts=settings.value
 try{
@@ -3031,6 +3033,7 @@ async function init(){
   if(document.fonts?.ready){
     await Promise.race([document.fonts.ready.catch(()=>null),new Promise(resolve=>setTimeout(resolve,1500))])
   }
+  if(simWasmInitP)await simWasmInitP
   if(contextLost||game?.renderer?.getContext?.()?.isContextLost?.())throw Object.assign(new Error('WebGL context lost before first frame'),{code:'CONTEXT_LOST'})
   loopRunning=true
   frame(performance.now())

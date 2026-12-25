@@ -1032,6 +1032,7 @@ function startWorkerRuntime(scope) {
       }
 
       maxTargetHz = Number(msg.maxTargetHz) || 240
+      globalThis.__ARENA_ASSET_PATHS__ = msg.paths
       game = await airspace(
         canvas,
         msg.paths,
