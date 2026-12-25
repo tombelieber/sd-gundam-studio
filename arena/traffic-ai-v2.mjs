@@ -67,6 +67,8 @@ export function createTrafficBubble(maxVehicles = 96) {
     return alerted
   }
 
+  const stepResult = { activeInBubble: 0 }
+
   function step(dt, camX, camZ, trainsOut = null, clockSec = 0) {
     const d = Math.max(0, Math.min(0.1, dt))
     const r2 = BUBBLE_RADIUS * BUBBLE_RADIUS
@@ -101,10 +103,21 @@ export function createTrafficBubble(maxVehicles = 96) {
         const u = f - idx
         const x = wp[idx][0] + (wp[idx + 1][0] - wp[idx][0]) * u
         const z = wp[idx][1] + (wp[idx + 1][1] - wp[idx][1]) * u
-        trainsOut[l] = { id: line.id, x, y: line.y, z, cars: 8 }
+        let slot = trainsOut[l]
+        if (!slot) {
+          slot = { id: line.id, x, y: line.y, z, cars: 8 }
+          trainsOut[l] = slot
+        } else {
+          slot.id = line.id
+          slot.x = x
+          slot.y = line.y
+          slot.z = z
+          slot.cars = 8
+        }
       }
     }
-    return { activeInBubble }
+    stepResult.activeInBubble = activeInBubble
+    return stepResult
   }
 
   return {

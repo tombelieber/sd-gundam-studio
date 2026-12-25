@@ -1473,8 +1473,10 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
             for(let i=0;i<streetRoots.length;i++)freezeStaticObject(streetRoots[i])
             for(let i=0;i<reliefRoots.length;i++)freezeStaticObject(reliefRoots[i])
             const extraRigRoots=!coarseMobile?(fleet.prewarmFlightRigs?.(10,14)||[]):[]
-            await compileSubtreeIntoPass([...streetRoots,...reliefRoots,...extraRigRoots],fb,1,false)
-            if(oceanRt&&extraRigRoots.length&&!inActiveClash)await compileSubtreeIntoPass(extraRigRoots,oceanRt,0,true)
+            ensureWorldV2()
+            const worldV2Roots=liveWorldV2?.prewarmRoots?.()||[]
+            await compileSubtreeIntoPass([...streetRoots,...reliefRoots,...extraRigRoots,...worldV2Roots],fb,1,false)
+            if(oceanRt&&!inActiveClash&&(extraRigRoots.length||worldV2Roots.length))await compileSubtreeIntoPass([...extraRigRoots,...worldV2Roots],oceanRt,0,true)
             streetsWarmed=true
             reliefWarmed=true
             flightSubtreesWarmed=true

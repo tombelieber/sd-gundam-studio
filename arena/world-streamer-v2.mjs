@@ -247,10 +247,11 @@ export function attachLandmarkObject(parent, gltfScene, meta) {
 
 /**
  * Zero-dependency binary asset parser for standard 0x46546c67 containers.
- * Decodes JSON + BIN chunks directly into THREE.Group/Mesh with PBR materials
- * and records authored emissives for day/night modulation.
+ * Bakes node transforms & PBR base/emissive factors into at most 2 merged
+ * vertex-colored BufferGeometries (opaque + emissive) sharing pre-compiled
+ * materials so WebGPU never compiles new render pipelines during flight.
  */
-export function parseBinaryGlTF(arrayBuffer, THREE, sharedMats = null) {
+export function parseBinaryGlTF(arrayBuffer, THREE, shared = null) {
   if (!arrayBuffer || arrayBuffer.byteLength < 20 || !THREE) return null
   const dv = new DataView(arrayBuffer)
   if (dv.getUint32(0, true) !== 0x46546c67) return null // 'glTF'
@@ -275,31 +276,7 @@ export function parseBinaryGlTF(arrayBuffer, THREE, sharedMats = null) {
 
   const accessors = json.accessors || []
   const views = json.bufferViews || []
-  const getSharedMat = (bc, metalness, roughness, em, doubleSided) => {
-    const key = `${bc[0].toFixed(3)},${bc[1].toFixed(3)},${bc[2].toFixed(3)}|${metalness.toFixed(2)}|${roughness.toFixed(2)}|${em[0].toFixed(3)},${em[1].toFixed(3)},${em[2].toFixed(3)}|${doubleSided ? 1 : 0}`
-    if (sharedMats?.has(key)) return sharedMats.get(key)
-    const hasEm = em[0] > 0 || em[1] > 0 || em[2] > 0
-    const mat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(bc[0], bc[1], bc[2]),
-      metalness,
-      roughness,
-      emissive: new THREE.Color(em[0], em[1], em[2]),
-      emissiveIntensity: hasEm ? 1.0 : 0.0,
-      side: doubleSided ? THREE.DoubleSide : THREE.FrontSide
-    })
-    mat.userData._baseEmissive = hasEm ? 1.0 : 0.0
-    if (sharedMats) mat.userData._sharedPool = true
-    sharedMats?.set(key, mat)
-    return mat
-  }
-  const mats = (json.materials || []).map(m => {
-    const pbr = m.pbrMetallicRoughness || {}
-    const bc = pbr.baseColorFactor || [0.8, 0.8, 0.8, 1]
-    const em = m.emissiveFactor || [0, 0, 0]
-    const metalness = typeof pbr.metallicFactor === 'number' ? pbr.metallicFactor : 0.2
-    const roughness = typeof pbr.roughnessFactor === 'number' ? pbr.roughnessFactor : 0.6
-    return getSharedMat(bc, metalness, roughness, em, Boolean(m.doubleSided))
-  })
+  const matDefs = json.materials || []
 
   function readAccessor(idx) {
     const acc = accessors[idx]
@@ -321,65 +298,175 @@ export function parseBinaryGlTF(arrayBuffer, THREE, sharedMats = null) {
     return null
   }
 
-  const group = new THREE.Group()
+  const opaquePos = []
+  const opaqueNorm = []
+  const opaqueCol = []
+  const emissivePos = []
+  const emissiveNorm = []
+  const emissiveCol = []
+
   const meshes = json.meshes || []
   const nodes = json.nodes || []
-  const defaultMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.6, metalness: 0.2 })
+  const nodeMat = new THREE.Matrix4()
+  const normMat = new THREE.Matrix3()
+  const tV = new THREE.Vector3()
+  const qV = new THREE.Quaternion()
+  const sV = new THREE.Vector3()
+  const vPos = new THREE.Vector3()
+  const vNrm = new THREE.Vector3()
+  const p0 = new THREE.Vector3()
+  const p1 = new THREE.Vector3()
+  const p2 = new THREE.Vector3()
+  const e1 = new THREE.Vector3()
+  const e2 = new THREE.Vector3()
 
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i]
     if (typeof n.mesh !== 'number') continue
     const meshDef = meshes[n.mesh]
     if (!meshDef) continue
-    const holder = new THREE.Group()
-    if (n.name) holder.name = n.name
-    if (Array.isArray(n.translation)) holder.position.set(n.translation[0], n.translation[1], n.translation[2])
-    if (Array.isArray(n.rotation)) holder.quaternion.set(n.rotation[0], n.rotation[1], n.rotation[2], n.rotation[3])
-    if (Array.isArray(n.scale)) holder.scale.set(n.scale[0], n.scale[1], n.scale[2])
+    tV.set(n.translation?.[0] ?? 0, n.translation?.[1] ?? 0, n.translation?.[2] ?? 0)
+    qV.set(n.rotation?.[0] ?? 0, n.rotation?.[1] ?? 0, n.rotation?.[2] ?? 0, n.rotation?.[3] ?? 1)
+    sV.set(n.scale?.[0] ?? 1, n.scale?.[1] ?? 1, n.scale?.[2] ?? 1)
+    nodeMat.compose(tV, qV, sV)
+    normMat.getNormalMatrix(nodeMat)
+
     for (let p = 0; p < (meshDef.primitives || []).length; p++) {
       const prim = meshDef.primitives[p]
       const pos = readAccessor(prim.attributes?.POSITION)
       if (!pos) continue
-      const geo = new THREE.BufferGeometry()
-      geo.setAttribute('position', new THREE.BufferAttribute(pos.array, pos.itemSize))
       const norm = readAccessor(prim.attributes?.NORMAL)
-      if (norm) geo.setAttribute('normal', new THREE.BufferAttribute(norm.array, norm.itemSize))
-      else geo.computeVertexNormals()
       const idx = typeof prim.indices === 'number' ? readAccessor(prim.indices) : null
-      if (idx) geo.setIndex(new THREE.BufferAttribute(idx.array, 1))
-      const mat = typeof prim.material === 'number' && mats[prim.material] ? mats[prim.material] : defaultMat
-      const meshObj = new THREE.Mesh(geo, mat)
-      meshObj.matrixAutoUpdate = false
-      meshObj.updateMatrix()
-      holder.add(meshObj)
+      const md = typeof prim.material === 'number' ? (matDefs[prim.material] || {}) : {}
+      const bc = md.pbrMetallicRoughness?.baseColorFactor || [0.75, 0.78, 0.82, 1]
+      const em = md.emissiveFactor || [0, 0, 0]
+      const isEmissive = Math.max(em[0], em[1], em[2]) > 0.05
+
+      // glTF baseColorFactor & emissiveFactor are already linear RGB.
+      const r = isEmissive ? Math.min(1, bc[0] * 0.45 + em[0] * 0.95) : Math.min(1, bc[0])
+      const g = isEmissive ? Math.min(1, bc[1] * 0.45 + em[1] * 0.95) : Math.min(1, bc[1])
+      const b = isEmissive ? Math.min(1, bc[2] * 0.45 + em[2] * 0.95) : Math.min(1, bc[2])
+      const outP = isEmissive ? emissivePos : opaquePos
+      const outN = isEmissive ? emissiveNorm : opaqueNorm
+      const outC = isEmissive ? emissiveCol : opaqueCol
+
+      const triCount = idx ? Math.floor(idx.array.length / 3) : Math.floor(pos.array.length / 9)
+      for (let t = 0; t < triCount; t++) {
+        const i0 = idx ? idx.array[t * 3] : t * 3
+        const i1 = idx ? idx.array[t * 3 + 1] : t * 3 + 1
+        const i2 = idx ? idx.array[t * 3 + 2] : t * 3 + 2
+        const a0 = i0 * 3, a1 = i1 * 3, a2 = i2 * 3
+        p0.set(pos.array[a0], pos.array[a0 + 1], pos.array[a0 + 2]).applyMatrix4(nodeMat)
+        p1.set(pos.array[a1], pos.array[a1 + 1], pos.array[a1 + 2]).applyMatrix4(nodeMat)
+        p2.set(pos.array[a2], pos.array[a2 + 1], pos.array[a2 + 2]).applyMatrix4(nodeMat)
+
+        let fx = 0, fy = 1, fz = 0
+        if (!norm) {
+          e1.subVectors(p1, p0)
+          e2.subVectors(p2, p0)
+          vNrm.crossVectors(e1, e2)
+          if (vNrm.lengthSq() > 1e-10) vNrm.normalize()
+          else vNrm.set(0, 1, 0)
+          fx = vNrm.x; fy = vNrm.y; fz = vNrm.z
+        }
+
+        outP.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z)
+        if (norm) {
+          for (const ai of [a0, a1, a2]) {
+            vNrm.set(norm.array[ai], norm.array[ai + 1], norm.array[ai + 2]).applyMatrix3(normMat)
+            if (vNrm.lengthSq() > 1e-10) vNrm.normalize()
+            else vNrm.set(0, 1, 0)
+            outN.push(vNrm.x, vNrm.y, vNrm.z)
+          }
+        } else {
+          outN.push(fx, fy, fz, fx, fy, fz, fx, fy, fz)
+        }
+        outC.push(r, g, b, r, g, b, r, g, b)
+      }
     }
-    holder.matrixAutoUpdate = false
-    holder.updateMatrix()
-    group.add(holder)
   }
+
+  const group = new THREE.Group()
+  const makeMerged = (posArr, normArr, colArr, mat, name) => {
+    if (!posArr.length) return
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(posArr), 3))
+    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(normArr), 3))
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(colArr), 3))
+    const m = new THREE.Mesh(geo, mat)
+    m.name = name
+    m.matrixAutoUpdate = false
+    m.updateMatrix()
+    group.add(m)
+  }
+
+  const opaqueMat = shared?.opaqueMat || new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.36, metalness: 0.42, side: THREE.DoubleSide
+  })
+  const emissiveMat = shared?.emissiveMat || new THREE.MeshBasicMaterial({
+    vertexColors: true, side: THREE.DoubleSide
+  })
+  if (shared?.opaqueMat) opaqueMat.userData._sharedPool = true
+  if (shared?.emissiveMat) emissiveMat.userData._sharedPool = true
+
+  makeMerged(opaquePos, opaqueNorm, opaqueCol, opaqueMat, 'MergedOpaque')
+  makeMerged(emissivePos, emissiveNorm, emissiveCol, emissiveMat, 'MergedEmissive')
   return group
 }
 
 /**
  * Live scene controller for HK-WorldPack v2 (10 Blender Hero Landmarks + 3x8-car MTR trains).
  * Mounted lazily ONLY in Free Flight / Open-World; zero overhead in Kowloon 5v5 Clash.
+ * Uses strictly 2 shared landmark materials + 1 instanced train material pre-compiled
+ * inside airspace prepareFlightAsync() for zero mid-flight WebGPU pipeline stalls.
  */
 export function createLiveWorldV2(scene, baseUrl, THREE, { budgetBytes = TIER_BUDGET_BYTES.desktop } = {}) {
   const root = new THREE.Group()
   root.name = 'HKWorldV2'
+  root.visible = false
   scene.add(root)
 
+  const opaqueMat = new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.36, metalness: 0.42, side: THREE.DoubleSide
+  })
+  opaqueMat.userData._sharedPool = true
+  const emissiveMat = new THREE.MeshBasicMaterial({
+    vertexColors: true, side: THREE.DoubleSide
+  })
+  emissiveMat.userData._sharedPool = true
+  const shared = { opaqueMat, emissiveMat }
+
+  // Tiny hidden 1-triangle prewarm meshes keep both shared landmark pipelines
+  // compiled into both main and ocean-mirror WebGPU passes before flight starts.
+  const makePrewarmTri = (mat, name) => {
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3))
+    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]), 3))
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array([1, 1, 1, 1, 1, 1, 1, 1, 1]), 3))
+    const m = new THREE.Mesh(geo, mat)
+    m.name = name
+    m.position.set(0, -500, 0)
+    m.scale.setScalar(0.0001)
+    m.frustumCulled = false
+    m.matrixAutoUpdate = false
+    m.updateMatrix()
+    root.add(m)
+    return geo
+  }
+  const prewarmOpaqueGeo = makePrewarmTri(opaqueMat, 'WorldV2PrewarmOpaque')
+  const prewarmEmissiveGeo = makePrewarmTri(emissiveMat, 'WorldV2PrewarmEmissive')
+
   const landmarkMetaByKey = new Map()
-  const matPool = new Map()
   const pendingMounts = []
   let lastCheckX = Infinity
   let lastCheckZ = Infinity
+  let lastNight = NaN
   const streamer = createWorldStreamerV2({
     baseUrl,
     budgetBytes,
     streamTiles: false,
     parseLandmark: async (buf, key) => {
-      const obj = parseBinaryGlTF(buf, THREE, matPool)
+      const obj = parseBinaryGlTF(buf, THREE, shared)
       const meta = landmarkMetaByKey.get(key)
       if (obj) pendingMounts.push({ obj, meta })
       return obj || null
@@ -392,15 +479,20 @@ export function createLiveWorldV2(scene, baseUrl, THREE, { budgetBytes = TIER_BU
   const trainMesh = new THREE.InstancedMesh(carGeo, carMat, MTR_LINES.length * 8)
   trainMesh.name = 'MTR8CarTrains'
   trainMesh.frustumCulled = false
+  const mat4 = new THREE.Matrix4()
+  const posV = new THREE.Vector3(0, -500, 0)
+  const quat = new THREE.Quaternion()
+  const scaleV = new THREE.Vector3(0.0001, 0.0001, 0.0001)
+  const upAxis = new THREE.Vector3(0, 1, 0)
+  mat4.compose(posV, quat, scaleV)
+  trainMesh.setMatrixAt(0, mat4)
+  trainMesh.count = 1
+  trainMesh.instanceMatrix.needsUpdate = true
   root.add(trainMesh)
+  scaleV.set(1, 1, 1)
 
   const traffic = createTrafficBubble(32)
-  const trainsOut = new Array(MTR_LINES.length)
-  const mat4 = new THREE.Matrix4()
-  const posV = new THREE.Vector3()
-  const quat = new THREE.Quaternion()
-  const scaleV = new THREE.Vector3(1, 1, 1)
-  const upAxis = new THREE.Vector3(0, 1, 0)
+  const trainsOut = MTR_LINES.map(l => ({ id: l.id, x: 0, y: l.y, z: 0, cars: 8 }))
   let initialized = false
   let initPromise = null
 
@@ -435,11 +527,13 @@ export function createLiveWorldV2(scene, baseUrl, THREE, { budgetBytes = TIER_BU
     if (pendingMounts.length > 0) {
       const next = pendingMounts.shift()
       attachLandmarkObject(root, next.obj, next.meta)
-      streamer.invalidateNight()
     }
-    streamer.setNightFactor(nightFactor)
+    if (Math.abs(nightFactor - lastNight) >= 0.01) {
+      lastNight = nightFactor
+      emissiveMat.color.setScalar(0.65 + nightFactor * 0.95)
+      carMat.emissiveIntensity = 0.15 + nightFactor * 0.85
+    }
     traffic.step(dt, camX, camZ, trainsOut, clockSec)
-    carMat.emissiveIntensity = 0.15 + nightFactor * 0.85
     let slot = 0
     for (let l = 0; l < trainsOut.length; l++) {
       const tr = trainsOut[l]
@@ -466,12 +560,14 @@ export function createLiveWorldV2(scene, baseUrl, THREE, { budgetBytes = TIER_BU
   function dispose() {
     pendingMounts.length = 0
     streamer.dispose()
-    for (const m of matPool.values()) m?.dispose?.()
-    matPool.clear()
+    prewarmOpaqueGeo.dispose()
+    prewarmEmissiveGeo.dispose()
+    opaqueMat.dispose()
+    emissiveMat.dispose()
     carGeo.dispose()
     carMat.dispose()
     root.removeFromParent()
   }
 
-  return { root, ensureInit, update, hide, dispose, getStats: streamer.getStats }
+  return { root, prewarmRoots: () => [root], ensureInit, update, hide, dispose, getStats: streamer.getStats }
 }
