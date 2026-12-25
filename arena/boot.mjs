@@ -1,6 +1,5 @@
 import { loadCityData } from './city-data-stub.mjs'
 import { loadLocale } from './locale-loader.mjs'
-import { initSimWasm } from './sim-wasm-host.mjs'
 
 function showBootFailure(err) {
   console.error(err)
@@ -33,7 +32,6 @@ const activeLang = document.documentElement.lang || 'en'
 
 Promise.all([
   paths.city ? loadCityData(paths.city) : Promise.resolve(true),
-  paths.simCoreWasm ? initSimWasm(paths.simCoreWasm).catch(() => null) : Promise.resolve(null),
   loadLocale(activeLang).catch(() => activeLang)
 ])
   .then(() => import('./main.mjs'))

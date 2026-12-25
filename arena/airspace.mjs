@@ -372,7 +372,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     fetch(paths.clouds,signal?{signal}:undefined).then(r=>r.ok?r.arrayBuffer():null),
   {attempts:coarseMobile?1:2,delayMs:300,maxDelayMs:1200,jitterRatio:.2,timeoutMs:coarseMobile?6000:10000,tag:'clouds'}).catch(()=>null):Promise.resolve(null)
   if(paths.wasmSimd)initWasmAccel(paths.wasmSimd).catch(()=>{})
-  if(paths.simCoreWasm)initSimWasm(paths.simCoreWasm).catch(()=>{})
+  const simWasmReady=paths.simCoreWasm?initSimWasm(paths.simCoreWasm).catch(()=>null):null
   const arenaBackend=await createArenaRenderer(canvas,{
     ...rendererOpts,
     coarseMobile,
@@ -384,6 +384,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     onGpuError:options?.onGpuError,
     search:typeof options?.search==='string'?options.search:(typeof location==='object'?location.search:'')
   })
+  if(simWasmReady)await simWasmReady
   const {renderer,degraded,desynchronized,isWebGPU,backend,fallbackReason='',fallbackError=''}=arenaBackend
   const prefetchAwareFetch=(url,init)=>{
     const hit=prefetchedKtx2.get(url)
