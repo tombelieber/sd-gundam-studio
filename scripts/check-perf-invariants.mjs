@@ -1720,14 +1720,14 @@ export function runPerfInvariantChecks(rootDir, { checkStaged = false, stagedFil
       if (mapRefs.length > 1) {
         errs.push(`arena/survey-light.mjs creates ${mapRefs.length} materialReference('map', 'texture') nodes (must share 1 base TextureNode to avoid N per-draw NodeUpdateType.OBJECT CPU updates & matrix uniforms)`)
       }
-      if (/\.sample\s*\(/.test(slSrc) && mapRefs.length === 1 && /\btexNode\.node\b/.test(slSrc) && !/\.setUpdateMatrix\s*\(\s*false\s*\)/.test(slSrc)) {
-        errs.push('arena/survey-light.mjs multi-tap texNode.node must call setUpdateMatrix(false) to eliminate per-draw UV matrix uniform overhead')
+      if (/\.setUpdateMatrix\s*\(/.test(slSrc)) {
+        errs.push('arena/survey-light.mjs must not call deprecated TextureNode.setUpdateMatrix() on three@0.188+')
       }
     }
     record(
       'webgpu-survey-single-map-reference',
       errs.length === 0,
-      errs.length ? errs.join('; ') : 'survey-light shares 1 materialReference("map","texture") with setUpdateMatrix(false) (0 extra per-draw CPU/uniform overhead)',
+      errs.length ? errs.join('; ') : 'survey-light shares 1 materialReference("map","texture") without deprecated setUpdateMatrix() (0 extra per-draw CPU/uniform overhead)',
     )
   }
 

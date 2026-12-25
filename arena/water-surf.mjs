@@ -164,7 +164,6 @@ function makeSurfNodeMaterial(rt, uniforms) {
   fb.matrixAutoUpdate = false
   fb.needsUpdate = true
   const uBubbles = texture(uniforms.uBubbles?.value || fb)
-  uBubbles.setUpdateMatrix(false)
   Object.defineProperty(uBubbles, '_value', {
     configurable: true,
     enumerable: true,
@@ -234,7 +233,7 @@ function makeSurfNodeMaterial(rt, uniforms) {
   const out = Fn(() => {
     const q = vQuad.mul(0.5)
     If(vPlume.x.lessThanEqual(0.001), () => { Discard() })
-    const noise = uBubbles.sample(q.mul(0.49).add(vPlume.z)).setUpdateMatrix(false).rgb
+    const noise = uBubbles.sample(q.mul(0.49).add(vPlume.z)).rgb
     const core = float(1.0).sub(smoothstep(0.01, 0.25, dot(q, q).add(vPlume.y.mul(0.10).mul(noise.g.sub(0.5)))))
     const mist = smoothstep(0.21, 0.87, noise.x.mul(0.34).add(noise.y.mul(0.38)).add(noise.z.mul(0.44)))
     const alpha = core.mul(vPlume.x).mul(mix(0.88, mist.mul(0.63), vPlume.y))

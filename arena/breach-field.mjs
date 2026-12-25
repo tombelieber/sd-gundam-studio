@@ -8,7 +8,6 @@ import { tslLocalFn } from './tsl-local-fn.mjs'
 const tslRt = () => globalThis.__ARENA_WEBGPU_RUNTIME__ || null
 
 function bindDynamicTex(node, getTex, fallback) {
-  node.setUpdateMatrix(false)
   Object.defineProperty(node, '_value', {
     configurable: true,
     enumerable: true,
@@ -144,7 +143,7 @@ function patchBreachNodeMaterial(rt, material, uniforms, position, trimFlag, dec
 
   const breachCell = idx => {
     const uIdx = uint(idx)
-    return breachDataTex.load(ivec2(int(bitAnd(uIdx, uint(255))), int(shiftRight(uIdx, uint(8))))).setUpdateMatrix(false)
+    return breachDataTex.load(ivec2(int(bitAnd(uIdx, uint(255))), int(shiftRight(uIdx, uint(8)))))
   }
   const breachNoise = Fn(([p]) => {
     const q = fract(p.xyx.mul(vec3(0.1031, 0.103, 0.0973))).toVar()

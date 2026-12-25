@@ -856,7 +856,6 @@ export function districtWeather(shared, options = null) {
       texNode.reference = mat
       texNode.setNodeType('texture')
       texNode.reference = null
-      texNode.node.setUpdateMatrix(false)
       const baseTexNode = TSL.nodeObject(texNode.node)
       const sampleMapLod0 = (uvNode) => baseTexNode.sample(uvNode).level(0)
       // normalize(vec2(0)) is NaN in WGSL/MSL; a flat roof normal must yield a zero tangent instead.

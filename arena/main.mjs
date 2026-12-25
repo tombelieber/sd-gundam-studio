@@ -1954,7 +1954,7 @@ addEventListener('pagehide',()=>{
   }
   if(session)leave()
 })
-let lastHudDrawPerf=-Infinity,hudSkipStreak=0,pendingUrgentHud=false,lastHudWep=-1,lastHudTarget=-2,lastHudCockpit=false,lastHudScoped=false,lastHudScores=false,lastHudMapOpen=false
+let lastHudDrawPerf=-Infinity,hudSkipStreak=0,pendingUrgentHud=false,lastHudWep=-1,lastHudTarget=-2,lastHudCockpit=false,lastHudScoped=false,lastHudScores=false,lastHudMapOpen=false,lastHudOnline=false
 function resetHudCadence(){
   lastHudDrawPerf=-Infinity
   hudSkipStreak=0
@@ -2304,7 +2304,7 @@ function battle(dt,rawFrameMs=dt*1000){
     setHudCanvasHidden(!mapZoom.open)
   }else{
     const mustDrawNow=lastHudDrawPerf<0||rawFrameMs<=0||rawFrameMs>=11.5||
-      cur.paused||cur.entering||mapZoom.open!==lastHudMapOpen||mapZoom.open
+      cur.paused||cur.entering||mapZoom.open!==lastHudMapOpen||mapZoom.open||Boolean(diagnostics.online)!==lastHudOnline
     let combatUrgent=pendingUrgentHud||
       diagnostics.weapon!==lastHudWep||(me.target??-1)!==lastHudTarget||
       Boolean(game.cockpit)!==lastHudCockpit||scopedHud!==lastHudScoped||
@@ -2338,6 +2338,7 @@ function battle(dt,rawFrameMs=dt*1000){
       lastHudScoped=scopedHud
       lastHudScores=Boolean(displayScores)
       lastHudMapOpen=Boolean(mapZoom.open)
+      lastHudOnline=Boolean(diagnostics.online)
       instruments.draw(state,me,game.camera,events,dt,game.clock,lang(),weather,game.track,diagnostics)
     }
   }

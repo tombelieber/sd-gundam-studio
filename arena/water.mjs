@@ -106,7 +106,6 @@ function makeWaterNodeMaterial(rt, uniforms) {
   // setup(), so serve live uniform textures via a getter on the base _value.
   const bindTex = (holder, fallback = fb) => {
     const node = texture(holder.value || fallback)
-    node.setUpdateMatrix(false)
     Object.defineProperty(node, '_value', {
       configurable: true,
       enumerable: true,
@@ -235,7 +234,7 @@ function makeWaterNodeMaterial(rt, uniforms) {
       If(p.w.greaterThanEqual(0.001), () => {
         If(dot(uDelta, uDelta).greaterThan(0.000001), () => {
           const at = p.xy.div(p.w)
-          const depth = uMirrorDepth.sample(at).level(0).setUpdateMatrix(false).r
+          const depth = uMirrorDepth.sample(at).level(0).r
           const ratio = clamp(p.w.mul(dot(uDepthRow, vec4(at, depth, 1.0))), 0.0, 1.0)
           p.addAssign(uDelta.mul(float(1.0).sub(ratio)))
         })
@@ -381,7 +380,7 @@ function makeWaterNodeMaterial(rt, uniforms) {
       swell.addAssign(harbourSpectrum(xz, uTime, uWind, uRain, footprint).yzw)
     })
     const current = uSlopes.sample(xz.sub(uDrift.mul(0.83)).mul(0.0027)).bias(2.0)
-    const low = uSlopes.sample(xz.sub(uDrift.mul(1.54)).mul(vec2(0.018, 0.011)).add(current.rg.sub(0.5).mul(0.145))).setUpdateMatrix(false)
+    const low = uSlopes.sample(xz.sub(uDrift.mul(1.54)).mul(vec2(0.018, 0.011)).add(current.rg.sub(0.5).mul(0.145)))
     const windFrame = mat2(0.943, 0.333, -0.333, 0.943)
     const crossFrame = mat2(0.84, -0.543, 0.543, 0.84)
     const local = xz.add(low.rg.sub(0.5).mul(0.54)).add(current.rg.sub(0.5).mul(1.25))

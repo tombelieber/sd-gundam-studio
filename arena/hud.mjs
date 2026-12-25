@@ -934,7 +934,7 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
     const invitePlacement=inviteDomShown?(inviteEl?.dataset?.placement||''):''
     const inviteLayoutChanged=inviteDomShown!==prevInviteShown||invitePlacement!==prevInvitePlacement
     const inviteClearance=stacked&&(opts.online||inviteDomShown)&&!scoped?40:0
-    const compactY=y+(opts.diagnostics?56:31)+inviteClearance
+    let compactY=y+(opts.diagnostics?56:31)+inviteClearance
     // Reserve active live #notice DOM rect (if visible) and top-right miniRoster so
     // flightWarning (`DESCEND`) and bearing (`ICC`) stay 0px-overlap on every viewport,
     // caching measured DOM boxes across 120Hz frames to avoid synchronous UpdateLayoutTree reflows.
@@ -964,8 +964,8 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
 
     let inviteRect=null,rchatRect=null,emoteRect=null,chatBtnRect=null
     if(needBearingDom||stacked){
-      if(!inviteDomShown||!needBearingDom){
-        if(!inviteDomShown)hasInviteRect=false
+      if(!inviteDomShown){
+        hasInviteRect=false
       }else if(inviteLayoutChanged||staleDomRects){
         const ir=inviteEl.getBoundingClientRect?.()
         if(ir&&ir.width>1&&ir.height>1){
@@ -977,6 +977,9 @@ export function hud(canvas,mapZoom=createMapZoom(),hudOpts=null){
       prevInviteShown=inviteDomShown
       prevInvitePlacement=invitePlacement
       inviteRect=(needBearingDom&&hasInviteRect)?inviteRectScratch:null
+      if(stacked&&!scoped&&inviteDomShown&&hasInviteRect&&inviteRectScratch.bottom>0){
+        compactY=Math.max(compactY,Math.round(inviteRectScratch.bottom+8))
+      }
 
       if(hasDoc&&needBearingDom){
         if(!domRchatRootEl||domRchatRootEl.isConnected===false)domRchatRootEl=document.querySelector('.rchat-root')
