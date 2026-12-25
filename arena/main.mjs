@@ -28,7 +28,37 @@ import {createMapZoom,mapLimitsForState,hitTestStop} from './map-zoom.mjs'
 import {stops as flightStops} from './flight-stops.mjs'
 import {getEmoteDurationMs} from './network-wire.mjs'
 import {isShowcaseEmote} from './emote-poses.mjs'
-import {scoreboard} from './scoreboard.mjs'
+let scoreboardCtor=null,scoreboardPromise=null
+function ensureScoreboardLoaded(){
+  if(scoreboardCtor)return Promise.resolve(scoreboardCtor)
+  if(!scoreboardPromise){
+    scoreboardPromise=import('./scoreboard.mjs').then(m=>{
+      scoreboardCtor=m.scoreboard
+      return scoreboardCtor
+    }).catch(err=>{
+      scoreboardPromise=null
+      throw err
+    })
+  }
+  return scoreboardPromise
+}
+function createLazyScoreboard(root,initialLang,opts){
+  if(scoreboardCtor)return scoreboardCtor(root,initialLang,opts)
+  let inst=null,disposed=false,pendingInteractive=false,pendingVisible=false,pendingShowArgs=null
+  ensureScoreboardLoaded().then(ctor=>{
+    if(disposed||!ctor)return
+    inst=ctor(root,initialLang,opts)
+    if(pendingInteractive)inst.setInteractive(true)
+    if(pendingVisible&&pendingShowArgs)inst.show(...pendingShowArgs)
+    else if(!pendingVisible)inst.hide()
+  }).catch(()=>{})
+  return {
+    setInteractive(v){if(inst)inst.setInteractive(v);else pendingInteractive=Boolean(v)},
+    show(...args){if(inst)inst.show(...args);else{pendingVisible=true;pendingShowArgs=args}},
+    hide(){if(inst)inst.hide();else pendingVisible=false},
+    dispose(){disposed=true;inst?.dispose();inst=null;pendingShowArgs=null}
+  }
+}
 import {connect} from './net.mjs'
 import {createReconnectController,isRecoverableDisconnect} from './network-reconnect.mjs'
 import {cachedRegionProbe,probeRegions} from './region-probe.mjs'
@@ -54,10 +84,7 @@ async function loadMainThreadAirspace(){
 import {createTelemetryClient} from './telemetry-client.mjs'
 import {createAnalyticsClient,inAppPlatform,isAnalyticsQa,isInAppBrowser} from './analytics-client.mjs'
 import {preferences} from './options.mjs'
-import {decodeReplayContainer,isValidReplayCode,maybeGunzip,normalizeReplayCode} from './replay-format.mjs'
-import {createReplayPlayer} from './replay-player.mjs'
-import {createReplayCamera} from './replay-camera.mjs'
-import {createReplayHud,replayShareUrl} from './replay-hud.mjs'
+import {decodeReplayContainer,isValidReplayCode,maybeGunzip,normalizeReplayCode,replayShareUrl} from './replay-format.mjs'
 import {saveRecentReplay} from './replay-ui.mjs'
 import {androidChromeIntentUrl,copyTextWithFallback,playShareUrl} from './auth-ui-form.mjs'
 import {isValidPlayableUnit,resolveUnitChassis} from './unit-kit-resolver.mjs'
@@ -1088,7 +1115,10 @@ function disconnect(){
   syncSwapUnitBar()
   if(game)sound.update(null,[],null,.04,game.clock+1,game.camera,null)
 }
-const replayHud=createReplayHud(el('replayHud'),{
+let replayHud=null
+function initReplayHud(createReplayHud){
+  if(replayHud)return replayHud
+  replayHud=createReplayHud(el('replayHud'),{
   t,
   toast,
   onLeave:leave,
@@ -1138,7 +1168,7 @@ const replayHud=createReplayHud(el('replayHud'),{
     if(!session||session.mode!=='replay')return
     session.replayClean=!session.replayClean
     diagnostics.clean=session.replayClean
-    replayHud.setClean(session.replayClean)
+    replayHud?.setClean(session.replayClean)
     toast(session.replayClean?t('Clean Feed ON · Press H to restore','純淨畫面 開啟 · 按 H 還原'):t('Controls restored','已顯示控制列'),1600)
   },
   onDownload(){
@@ -1151,6 +1181,8 @@ const replayHud=createReplayHud(el('replayHud'),{
     setTimeout(()=>URL.revokeObjectURL(a.href),1500)
   }
 })
+  return replayHud
+}
 
 function saveClip(){
   if(!session?.link?.requestClip){
@@ -1224,6 +1256,12 @@ async function openReplayBytes(rawBytes,name='local.sgrep',{code='',startAt=0,cl
   el('hangar').hidden=true
   el('shade').className='in-game'
   setHudCanvasHidden(gpuHudActive&&!mapZoom.open)
+  const [{createReplayPlayer},{createReplayCamera},{createReplayHud}]=await Promise.all([
+    import('./replay-player.mjs'),
+    import('./replay-camera.mjs'),
+    import('./replay-hud.mjs')
+  ])
+  const hudApi=initReplayHud(createReplayHud)
   const replayCode=code||decoded.meta?.code||''
   const replay=createReplayPlayer(decoded,{startAt})
   const replayCam=createReplayCamera()
@@ -1238,7 +1276,7 @@ async function openReplayBytes(rawBytes,name='local.sgrep',{code='',startAt=0,cl
   }
   if(replayCode)saveRecentReplay({code:replayCode,mode:decoded.meta?.mode,roomLabel:decoded.meta?.roomLabel,durationSec:replay.durationSec,peakHumans:decoded.meta?.peakHumans,totalKills:decoded.meta?.totalKills})
   const modeLabel=(decoded.meta?.roomLabel||decoded.meta?.mode||'REPLAY').toUpperCase()
-  replayHud.show({replayCode,modeLabel,weather:'auto',clean:Boolean(clean)})
+  hudApi.show({replayCode,modeLabel,weather:'auto',clean:Boolean(clean)})
   diagnostics.clean=Boolean(clean)
   sound.unlock()
   configure('volume')
@@ -1286,13 +1324,13 @@ function replayStep(dt){
   }else{
     instruments.draw(snap.state,snap.me,game.camera,snap.events,snap.simDt,game.clock,lang(),weather,game.track,diagnostics)
   }
-  replayHud.update(snap,{mode:cur.replayCam.mode,smooth:cur.replayCam.smooth,fov:cur.replayCam.fov})
+  replayHud?.update(snap,{mode:cur.replayCam.mode,smooth:cur.replayCam.smooth,fov:cur.replayCam.fov})
 }
 
 function leave(){
   if(session?.mode==='replay'){
     session.replayCam?.clearKeys()
-    replayHud.hide()
+    replayHud?.hide()
     if(document.pointerLockElement===view)document.exitPointerLock?.()
     try{
       const nextUrl=new URL(location.href)
@@ -1381,7 +1419,7 @@ function toggleHud(){
   if(session?.mode==='replay'){
     session.replayClean=!session.replayClean
     diagnostics.clean=session.replayClean
-    replayHud.setClean(session.replayClean)
+    replayHud?.setClean(session.replayClean)
     return
   }
   if(active()&&session.state.flight){
@@ -1417,7 +1455,7 @@ function enter(){
   session.peakPlayers=Math.max(session.peakPlayers||1,activePilotCount(session.state))
   el('hud').hidden=false
   standings?.dispose()
-  standings=scoreboard(el('board'),uiLang(),{
+  standings=createLazyScoreboard(el('board'),uiLang(),{
     onInvite:()=>inviteHud.copy('roster'),
     onClose:()=>closeScoreboard(true),
     onMention:handleScoreboardMention,
@@ -1695,7 +1733,7 @@ function result(state,me){
   el('score').textContent=(state.rtt==null?t('AI practice','AI 練習'):modeName(state.clash?'clash':state.relay,t))+
     '　/　'+Math.floor(state.time/60)+':'+String(Math.floor(state.time%60)).padStart(2,'0')
   finalTable?.dispose()
-  finalTable=scoreboard(el('tables'),uiLang())
+  finalTable=createLazyScoreboard(el('tables'),uiLang())
   finalTable.show(state,me,true)
   const inviteBtn=el('resultInvite')
   const inviteLabel=el('resultInviteLabel')
@@ -2263,7 +2301,7 @@ function battle(dt,rawFrameMs=dt*1000){
   })
   if(opts.diagnostics&&view?.events.length)cur.link?.feedback(view.events)
   sound.update(view?.state??state,view?.events??events,view?.me??me,dt,game.clock,game.camera,weather,(game.cockpit&&!game.showcasing)||game.scope?.open>.35,game.scope?.cues,game.collapseImpulses)
-  if(displayScores)standings.show(state,me,false,roomMeta())
+  if(displayScores)standings?.show(state,me,false,roomMeta())
   syncSwapUnitBar()
   if(state.winner!==null)return result(state,me)
   if(cur.entered&&!cur.paused){
@@ -2882,6 +2920,7 @@ async function init(){
   requestAnimationFrame(()=>{
     if(contextLost)return
     if(game?.offscreenWorker||game?.isWebGPU)game.prepareFlightAsync?.()
+    ensureScoreboardLoaded().catch(()=>{})
     preparePrograms(game.renderer,()=>!session,window,4000)
     const prewarm=()=>{
       if(contextLost||session)return

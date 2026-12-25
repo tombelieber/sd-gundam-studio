@@ -785,7 +785,6 @@ export function formation(scene,assets,options=null){
       }
     }
     if(pool[0])coatLights(pool[0].mat,scene.userData.armamentLights)
-    crowdSkinning.prewarm(assets)?.()
     return pool[0]||null
   }
   let flightRigsPrewarmed=false

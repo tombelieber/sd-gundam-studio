@@ -1,6 +1,9 @@
 import {REPLAY_HUD_CSS} from './replay-hud-styles.mjs'
 import {REPLAY_SPEEDS} from './replay-player.mjs'
 import {copyTextWithFallback} from './auth-ui-form.mjs'
+import {replayShareUrl} from './replay-format.mjs'
+
+export {replayShareUrl}
 
 let styleInjected = false
 function ensureStyles() {
@@ -17,15 +20,6 @@ export function formatClock(sec) {
   const m = Math.floor(s / 60)
   const r = s % 60
   return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
-}
-
-export function replayShareUrl(code, opts = {}) {
-  const origin = typeof location !== 'undefined' ? location.origin : 'https://sd-gundam-studio.tomtang3.ai'
-  const u = new URL('/play', origin)
-  u.searchParams.set('replay', code)
-  if (opts.clean) u.searchParams.set('clean', '1')
-  if (Number.isFinite(opts.t) && opts.t > 0) u.searchParams.set('t', String(Math.round(opts.t)))
-  return u.href
 }
 
 export function createReplayHud(root, {

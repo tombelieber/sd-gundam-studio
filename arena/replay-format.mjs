@@ -219,3 +219,12 @@ function inputOrArray(v) {
   if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength)
   throw TypeError('Expected Uint8Array or ArrayBuffer')
 }
+
+export function replayShareUrl(code, opts = {}) {
+  const origin = typeof location !== 'undefined' ? location.origin : 'https://sd-gundam-studio.tomtang3.ai'
+  const u = new URL('/play', origin)
+  u.searchParams.set('replay', code)
+  if (opts.clean) u.searchParams.set('clean', '1')
+  if (Number.isFinite(opts.t) && opts.t > 0) u.searchParams.set('t', String(Math.round(opts.t)))
+  return u.href
+}

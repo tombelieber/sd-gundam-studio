@@ -12,6 +12,7 @@ export const CROWD_MIN_DIST = 15
 export const CROWD_MAX_DIST = 60
 export const CROWD_MAX_INSTANCES = 24
 export const CROWD_MIN_BATCH = 2
+export const CROWD_BONE_STRIDE = 192
 
 const IDENTITY_16 = new Float32Array([
   1, 0, 0, 0,
@@ -43,9 +44,19 @@ function attachShadowDrawRange(mesh, asset, lodIdx) {
 }
 
 export function createCrowdSkinningManager(scene) {
+  // Single parent group so WebGPURenderer._projectObject skips all crowd meshes in O(1)
+  // whenever zero mid-near crowd batches are active.
+  const crowdGroup = new T.Group()
+  crowdGroup.name = 'Crowd rigs'
+  crowdGroup.visible = false
+  crowdGroup.userData.noReflection = true
+  scene.add(crowdGroup)
+
   // Keyed by `${unitId}:${enemy ? 1 : 0}` -> { asset, enemy, maxBones, boneStorage, boneSlotsUsed, lods: Map<lodIdx, LodBucket> }
   const cohorts = new Map()
-  const activeCohorts = []
+  // Lightweight per-key staging lists so push() never allocates a cohort for count < CROWD_MIN_BATCH.
+  const staging = new Map()
+  const activeStaging = []
 
   function ensureCohort(unitId, asset, enemy) {
     const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
@@ -56,7 +67,10 @@ export function createCrowdSkinningManager(scene) {
     if (cohort) disposeCohort(key)
 
     const { WebGPU } = rt
-    const maxBones = Math.max(1, Array.isArray(asset.links) ? asset.links.length : 1)
+    const rawBones = Math.max(1, Array.isArray(asset.links) ? asset.links.length : 1)
+    // Shared bone stride + singleBoneRigid:false guarantees byte-identical WGSL across all 4
+    // archetypes and both lod[1]/lod[2], eliminating mid-combat Dawn/Metal PSO recompiles.
+    const maxBones = Math.max(CROWD_BONE_STRIDE, rawBones)
     const boneStorage = new WebGPU.StorageBufferAttribute(
       new Float32Array(CROWD_MAX_INSTANCES * maxBones * 16),
       16
@@ -72,24 +86,18 @@ export function createCrowdSkinningManager(scene) {
       const geo = asset.lod[lodIdx]
       if (!geo) continue
       upgradeGeometryForWebGPU(geo)
-      const condStorage = new WebGPU.StorageBufferAttribute(
-        new Float32Array(CROWD_MAX_INSTANCES * 4),
+      const metaStorage = new WebGPU.StorageBufferAttribute(
+        new Float32Array(CROWD_MAX_INSTANCES * 8),
         4
       )
-      const emSlotStorage = new WebGPU.StorageBufferAttribute(
-        new Float32Array(CROWD_MAX_INSTANCES * 4),
-        4
-      )
-      condStorage.setUsage?.(T.DynamicDrawUsage)
-      emSlotStorage.setUsage?.(T.DynamicDrawUsage)
+      metaStorage.setUsage?.(T.DynamicDrawUsage)
 
       const mat = buildCrowdEnamelTSL(enemy, {
         maxBones,
         maxInstances: CROWD_MAX_INSTANCES,
         boneStorage,
-        condStorage,
-        emissiveSlotStorage: emSlotStorage,
-        singleBoneRigid: Boolean(asset.singleBoneRigid)
+        metaStorage,
+        singleBoneRigid: false
       })
       const mesh = new T.InstancedMesh(geo, mat, CROWD_MAX_INSTANCES)
       mesh.name = `Crowd rig · ${unitId} · ${enemy ? 'foe' : 'ally'} · lod${lodIdx}`
@@ -103,14 +111,12 @@ export function createCrowdSkinningManager(scene) {
       // Set identity matrices ONCE; bone palettes move every vertex directly into world space.
       fillIdentityInstances(mesh, CROWD_MAX_INSTANCES)
       attachShadowDrawRange(mesh, asset, lodIdx)
-      scene.add(mesh)
+      crowdGroup.add(mesh)
       lods.set(lodIdx, {
         lodIdx,
         mesh,
         mat,
-        condStorage,
-        emSlotStorage,
-        members: [],
+        metaStorage,
         count: 0
       })
     }
@@ -123,8 +129,7 @@ export function createCrowdSkinningManager(scene) {
       maxBones,
       boneStorage,
       boneSlotsUsed: 0,
-      lods,
-      dirty: false
+      lods
     }
     cohorts.set(key, cohort)
     return cohort
@@ -137,7 +142,6 @@ export function createCrowdSkinningManager(scene) {
       bucket.mesh.removeFromParent()
       bucket.mesh.dispose?.()
       bucket.mat.dispose?.()
-      bucket.members.length = 0
       bucket.count = 0
     }
     cohort.lods.clear()
@@ -146,64 +150,75 @@ export function createCrowdSkinningManager(scene) {
   }
 
   function begin() {
-    activeCohorts.length = 0
-    for (const cohort of cohorts.values()) {
-      cohort.boneSlotsUsed = 0
-      cohort.dirty = false
-      for (const bucket of cohort.lods.values()) {
-        bucket.members.length = 0
-        bucket.count = 0
-      }
+    for (let i = 0; i < activeStaging.length; i++) {
+      const entry = activeStaging[i]
+      entry.lod1.length = 0
+      entry.lod2.length = 0
+      entry.active = false
     }
+    activeStaging.length = 0
   }
 
   function push(rig, unitId, enemy, lodIdx) {
     if (!rig || (lodIdx !== 1 && lodIdx !== 2)) return false
     const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
     if (!rt) return false
-    const cohort = ensureCohort(unitId, rig.asset, enemy)
-    if (!cohort) return false
-    const bucket = cohort.lods.get(lodIdx)
-    if (!bucket) return false
-    if (bucket.members.length >= CROWD_MAX_INSTANCES) return false
-    if (!cohort.dirty) {
-      cohort.dirty = true
-      activeCohorts.push(cohort)
+    const key = `${unitId}:${enemy ? 1 : 0}`
+    let entry = staging.get(key)
+    if (!entry) {
+      entry = { key, unitId, asset: rig.asset, enemy, lod1: [], lod2: [], active: false }
+      staging.set(key, entry)
+    } else if (entry.asset !== rig.asset) {
+      entry.asset = rig.asset
     }
-    bucket.members.push(rig)
+    const list = lodIdx === 1 ? entry.lod1 : entry.lod2
+    if (list.length >= CROWD_MAX_INSTANCES) return false
+    if (!entry.active) {
+      entry.active = true
+      activeStaging.push(entry)
+    }
+    list.push(rig)
     return true
   }
 
-  function end() {
+  function hideAllBuckets() {
     for (const cohort of cohorts.values()) {
-      if (!cohort.dirty) {
-        for (const bucket of cohort.lods.values()) {
-          if (bucket.mesh.visible) {
-            bucket.mesh.count = 0
-            bucket.mesh.visible = false
-            bucket.mesh.castShadow = false
-          }
+      for (const bucket of cohort.lods.values()) {
+        if (bucket.mesh.visible || bucket.count !== 0) {
+          bucket.count = 0
+          bucket.mesh.count = 0
+          bucket.mesh.visible = false
+          bucket.mesh.castShadow = false
         }
-        continue
       }
+    }
+  }
+
+  function end() {
+    hideAllBuckets()
+    let anyBucketVisible = false
+
+    for (let s = 0; s < activeStaging.length; s++) {
+      const entry = activeStaging[s]
+      const hasLod1 = entry.lod1.length >= CROWD_MIN_BATCH
+      const hasLod2 = entry.lod2.length >= CROWD_MIN_BATCH
+      if (!hasLod1 && !hasLod2) continue
+
+      const cohort = ensureCohort(entry.unitId, entry.asset, entry.enemy)
+      if (!cohort) continue
 
       const maxBones = cohort.maxBones
       const boneArr = cohort.boneStorage.array
       const strideFloats = maxBones * 16
       let slotCursor = 0
 
-      for (const bucket of cohort.lods.values()) {
-        const members = bucket.members
-        if (members.length < CROWD_MIN_BATCH) {
-          bucket.count = 0
-          bucket.mesh.count = 0
-          bucket.mesh.visible = false
-          bucket.mesh.castShadow = false
-          continue
-        }
+      for (const lodIdx of [1, 2]) {
+        const members = lodIdx === 1 ? entry.lod1 : entry.lod2
+        if (members.length < CROWD_MIN_BATCH) continue
+        const bucket = cohort.lods.get(lodIdx)
+        if (!bucket) continue
 
-        const condArr = bucket.condStorage.array
-        const emSlotArr = bucket.emSlotStorage.array
+        const metaArr = bucket.metaStorage.array
         let anyShadow = false
         let written = 0
         let edgeR = 0, edgeG = 0, edgeB = 0
@@ -222,23 +237,23 @@ export function createCrowdSkinningManager(scene) {
 
           const mat = rig.mat
           const cond = mat?.userData?.uInstCondition?.value
-          const c4 = written * 4
+          const m8 = written * 8
           if (cond) {
-            condArr[c4] = cond.x
-            condArr[c4 + 1] = cond.y
-            condArr[c4 + 2] = cond.z
-            condArr[c4 + 3] = cond.w
+            metaArr[m8] = cond.x
+            metaArr[m8 + 1] = cond.y
+            metaArr[m8 + 2] = cond.z
+            metaArr[m8 + 3] = cond.w
           } else {
-            condArr[c4] = 0; condArr[c4 + 1] = 0; condArr[c4 + 2] = 0; condArr[c4 + 3] = 0
+            metaArr[m8] = 0; metaArr[m8 + 1] = 0; metaArr[m8 + 2] = 0; metaArr[m8 + 3] = 0
           }
           const em = mat?.emissive
           const se = mat?.userData?.uStateEmissive?.value
           const ste = mat?.userData?.uStatusEmissive?.value
           const zGain = cond ? (0.35 + cond.z * 0.65) : 0.35
-          emSlotArr[c4] = (em?.r || 0) + (se?.x || 0) + (ste?.x || 0) * zGain
-          emSlotArr[c4 + 1] = (em?.g || 0) + (se?.y || 0) + (ste?.y || 0) * zGain
-          emSlotArr[c4 + 2] = (em?.b || 0) + (se?.z || 0) + (ste?.z || 0) * zGain
-          emSlotArr[c4 + 3] = slotCursor
+          metaArr[m8 + 4] = (em?.r || 0) + (se?.x || 0) + (ste?.x || 0) * zGain
+          metaArr[m8 + 5] = (em?.g || 0) + (se?.y || 0) + (ste?.y || 0) * zGain
+          metaArr[m8 + 6] = (em?.b || 0) + (se?.z || 0) + (ste?.z || 0) * zGain
+          metaArr[m8 + 7] = slotCursor
 
           if (i === 0 && mat?.userData?.edgeLight?.value) {
             const el = mat.userData.edgeLight.value
@@ -291,8 +306,8 @@ export function createCrowdSkinningManager(scene) {
         if (bucket.mat.userData?.edgeLight?.value) {
           bucket.mat.userData.edgeLight.value.set(edgeR, edgeG, edgeB)
         }
-        uploadRange(bucket.condStorage, written * 4)
-        uploadRange(bucket.emSlotStorage, written * 4)
+        uploadRange(bucket.metaStorage, written * 8)
+        anyBucketVisible = true
       }
 
       if (slotCursor > 0) {
@@ -300,27 +315,31 @@ export function createCrowdSkinningManager(scene) {
         uploadRange(cohort.boneStorage, slotCursor * strideFloats)
       }
     }
+
+    crowdGroup.visible = anyBucketVisible
   }
 
   function prewarm(assets) {
     const rt = globalThis.__ARENA_WEBGPU_RUNTIME__ || null
     if (!rt || !Array.isArray(assets)) return () => {}
+    const firstIdx = assets.findIndex(a => a?.lod)
+    if (firstIdx < 0) return () => {}
+    const asset = assets[firstIdx]
+    const prevGroupVis = crowdGroup.visible
     const saved = []
-    for (let u = 0; u < assets.length; u++) {
-      const asset = assets[u]
-      if (!asset?.lod) continue
-      for (const enemy of [false, true]) {
-        const cohort = ensureCohort(u, asset, enemy)
-        if (!cohort) continue
-        for (const bucket of cohort.lods.values()) {
-          saved.push([bucket.mesh, bucket.mesh.count, bucket.mesh.visible, bucket.mesh.castShadow, bucket.mesh.layers.mask])
-          bucket.mesh.count = 1
-          bucket.mesh.visible = true
-          const warmShadow = bucket.lodIdx === 1
-          bucket.mesh.castShadow = warmShadow
-          if (warmShadow) bucket.mesh.layers.enable(1)
-        }
-      }
+    // All 4 units and both lod[1]/lod[2] share byte-identical WGSL (maxBones >= 192,
+    // singleBoneRigid = false), so warming ally + enemy lod[1] pins 100% of Main + Shadow PSOs.
+    crowdGroup.visible = true
+    for (const enemy of [false, true]) {
+      const cohort = ensureCohort(firstIdx, asset, enemy)
+      if (!cohort) continue
+      const bucket = cohort.lods.get(1)
+      if (!bucket) continue
+      saved.push([bucket.mesh, bucket.mesh.count, bucket.mesh.visible, bucket.mesh.castShadow, bucket.mesh.layers.mask])
+      bucket.mesh.count = 1
+      bucket.mesh.visible = true
+      bucket.mesh.castShadow = true
+      bucket.mesh.layers.enable(1)
     }
     return () => {
       for (let i = saved.length - 1; i >= 0; i--) {
@@ -330,6 +349,7 @@ export function createCrowdSkinningManager(scene) {
         mesh.castShadow = castShadow
         mesh.layers.mask = layerMask
       }
+      crowdGroup.visible = prevGroupVis
     }
   }
 
@@ -340,24 +360,28 @@ export function createCrowdSkinningManager(scene) {
         removed += disposeCohort(key)
       }
     }
+    if (unitId >= 0) {
+      for (const [key, entry] of staging) {
+        if (entry.asset === asset || entry.unitId === unitId) {
+          staging.delete(key)
+        }
+      }
+    }
     return removed
   }
 
   function clear() {
-    for (const cohort of cohorts.values()) {
-      for (const bucket of cohort.lods.values()) {
-        bucket.members.length = 0
-        bucket.count = 0
-        bucket.mesh.count = 0
-        bucket.mesh.visible = false
-        bucket.mesh.castShadow = false
-      }
-    }
+    begin()
+    hideAllBuckets()
+    crowdGroup.visible = false
   }
 
   function dispose() {
     for (const key of [...cohorts.keys()]) disposeCohort(key)
-    activeCohorts.length = 0
+    staging.clear()
+    activeStaging.length = 0
+    crowdGroup.visible = false
+    crowdGroup.removeFromParent()
   }
 
   function inspect() {
@@ -368,8 +392,9 @@ export function createCrowdSkinningManager(scene) {
           unitId: cohort.unitId,
           enemy: cohort.enemy,
           lodIdx: bucket.lodIdx,
+          maxBones: cohort.maxBones,
           count: bucket.count,
-          visible: bucket.mesh.visible,
+          visible: crowdGroup.visible && bucket.mesh.visible,
           castShadow: bucket.mesh.castShadow,
           mesh: bucket.mesh,
           mat: bucket.mat

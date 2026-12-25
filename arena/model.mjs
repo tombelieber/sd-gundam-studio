@@ -178,10 +178,18 @@ function buildEnamelTSL(enemy,coated,crowdOpts=null){
     const maxInst=Math.max(1,crowdOpts.maxInstances|0)
     const maxBones=Math.max(1,crowdOpts.maxBones|0)
     const bonesBuf=storage(crowdOpts.boneStorage,'mat4',maxInst*maxBones).toReadOnly()
-    const condBuf=storage(crowdOpts.condStorage,'vec4',maxInst).toReadOnly()
-    const emSlotBuf=storage(crowdOpts.emissiveSlotStorage,'vec4',maxInst).toReadOnly()
-    const instCondVary=condBuf.element(instanceIndex).toVarying('vCrowdCond')
-    const emSlot=emSlotBuf.element(instanceIndex)
+    let instCondVary,emSlot
+    if(crowdOpts.metaStorage){
+      const metaBuf=storage(crowdOpts.metaStorage,'vec4',maxInst*2).toReadOnly()
+      const baseIdx=instanceIndex.mul(uint(2))
+      instCondVary=metaBuf.element(baseIdx).toVarying('vCrowdCond')
+      emSlot=metaBuf.element(baseIdx.add(uint(1)))
+    }else{
+      const condBuf=storage(crowdOpts.condStorage,'vec4',maxInst).toReadOnly()
+      const emSlotBuf=storage(crowdOpts.emissiveSlotStorage,'vec4',maxInst).toReadOnly()
+      instCondVary=condBuf.element(instanceIndex).toVarying('vCrowdCond')
+      emSlot=emSlotBuf.element(instanceIndex)
+    }
     const instEmVary=emSlot.xyz.toVarying('vCrowdEmissive')
     condNode=instCondVary
     crowdEmissiveNode=instEmVary

@@ -7,7 +7,7 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js'
 import { setTslRuntime, clearTslRuntime } from './renderer-backend.mjs'
 import { buildCrowdEnamelTSL, suit } from './model.mjs'
 import { formation } from './formation.mjs'
-import { CROWD_MAX_INSTANCES } from './crowd-skinning.mjs'
+import { CROWD_BONE_STRIDE, CROWD_MAX_INSTANCES, createCrowdSkinningManager } from './crowd-skinning.mjs'
 
 const REAL_RUNTIME = { WebGPU, TSL, bloom }
 
@@ -203,6 +203,58 @@ test('W3.3 formation batches count >= 2 mid-near rivals with independent instCon
     fleet.evictAsset(asset, 0)
     assert.equal(fleet.inspectCrowd().length, 0)
     fleet.clear()
+  } finally {
+    clearTslRuntime()
+  }
+})
+
+test('W3.3 unified CROWD_BONE_STRIDE produces byte-identical WGSL across 126-link singleBoneRigid & 173-link units', () => {
+  const restore = setTslRuntime(REAL_RUNTIME, true)
+  try {
+    const mkSizedAsset = (name, linkCount, singleBoneRigid) => {
+      const base = makeCrowdAsset(name)
+      const links = []
+      const rest = []
+      for (let i = 0; i < linkCount; i++) {
+        links.push([i === 0 ? 'Unit' : `B${i}`, i === 0 ? -1 : 0])
+        rest.push({ p: new T.Vector3(0, i * 0.01, 0), q: new T.Quaternion(), s: new T.Vector3(1, 1, 1) })
+      }
+      return { ...base, links, singleBoneRigid, poses: { rest, bind: rest, fly: rest } }
+    }
+    const sf = mkSizedAsset('SF-126', 126, true)
+    const leg = mkSizedAsset('Legend-173', 173, false)
+    const scene = new T.Scene()
+    const mgr = createCrowdSkinningManager(scene)
+    const restoreSf = mgr.prewarm([sf])
+    assert.equal(mgr.inspect().every(b => b.maxBones >= CROWD_BONE_STRIDE), true)
+    const sfEntry = mgr.inspect().find(b => b.enemy && b.lodIdx === 1)
+    restoreSf()
+
+    const scene2 = new T.Scene()
+    const mgr2 = createCrowdSkinningManager(scene2)
+    const restoreLeg = mgr2.prewarm([leg])
+    const legEntry = mgr2.inspect().find(b => b.enemy && b.lodIdx === 1)
+    restoreLeg()
+
+    assert.equal(sfEntry.maxBones, CROWD_BONE_STRIDE)
+    assert.equal(legEntry.maxBones, CROWD_BONE_STRIDE)
+    assert.equal(sfEntry.mat.customProgramCacheKey(), legEntry.mat.customProgramCacheKey())
+
+    const compile = (entry, targetScene) => {
+      const renderer = makeMockWebGPURenderer()
+      const builder = new WebGPU.WGSLNodeBuilder(entry.mesh, renderer)
+      builder.scene = targetScene
+      builder.camera = new T.PerspectiveCamera()
+      builder.lightsNode = TSL.lights([])
+      builder.build()
+      return { v: builder.vertexShader, f: builder.fragmentShader }
+    }
+    const sfWgsl = compile(sfEntry, scene)
+    const legWgsl = compile(legEntry, scene2)
+    assert.equal(sfWgsl.v, legWgsl.v, 'vertex WGSL must be byte-identical across 126-link and 173-link archetypes')
+    assert.equal(sfWgsl.f, legWgsl.f, 'fragment WGSL must be byte-identical across 126-link and 173-link archetypes')
+    mgr.dispose()
+    mgr2.dispose()
   } finally {
     clearTslRuntime()
   }
