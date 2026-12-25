@@ -26,8 +26,8 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-25-webgpu-self-healing-smooth-peak',
-    version: 'v1.35',
+    id: '2026-12-25-multi-suit-crowd-webgpu-v136',
+    version: 'v1.36',
     date: '2026-12-25',
     category: 'performance',
     featured: true,
@@ -39,6 +39,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Smoother Multi-Suit Crowd Battles, Per-Unit Battle Wear & Safer Mobile Memory',
+      'zh-HK': '多機群戰更順滑・獨立機體戰損效果・手機記憶體保護升級',
+      'zh-TW': '多機群戰更順暢・獨立機體戰損效果・手機記憶體保護升級',
+      'zh-CN': '多机群战更顺畅・独立机体战损效果・手机内存保护升级',
+      ja: '複数機バトルの高速化・個体ごとのダメージ表現・モバイルメモリ保護強化',
+      ko: '다중 기체 교전 최적화 · 개체별 전투 손상 표현 · 모바일 메모리 보호 강화',
+      th: 'การรบหลายเครื่องลื่นไหลขึ้น · ร่องรอยการต่อสู้แยกตามเครื่อง · ป้องกันหน่วยความจำมือถือ'
+    },
+    summary: {
+      en: 'Major graphics and combat smoothness upgrade ahead of full multi-suit matches: faster next-gen startup with clear graphics fallback reporting, mid-range crowd batching where each mobile suit keeps independent scorch marks, hit flashes, shields and crimson enemy rim lighting, plus smart memory unloading to keep long iPhone sessions rock-solid.',
+      'zh-HK': '全面升級多機對戰流暢度同穩定性：啟動次世代繪圖更快兼避免無聲降級；中距離同款機體群戰會自動合併繪製，同時保留每部機獨立嘅戰損焦痕、受擊閃光、光束盾同敵機紅邊；加上智能手機記憶體卸載保護，長時間玩都更穩陣。',
+      'zh-TW': '全面升級多機對戰流暢度與穩定性：啟動次世代繪圖更快並避免無聲降級；中距離同款機體群戰會自動合併繪製，同時保留每架機體獨立的戰損焦痕、受擊閃光、光束盾與敵機紅邊；加上智慧型手機記憶體卸載保護，長時間遊玩更穩定。',
+      'zh-CN': '全面升级多机对战流畅度与稳定性：启动次世代绘图更快并避免无声降级；中距离同款机体群战会自动合并绘制，同时保留每台机体独立的战损焦痕、受击闪光、光束盾与敌机红边；加上智能手机内存卸载保护，长时间游玩更稳定。',
+      ja: '複数機バトルの快適さと安定性を大幅に強化しました。次世代レンダリングの起動を高速化し、中距離の同型機をまとめて描画しながら各機体ごとのダメージ焦げ・被弾フラッシュ・シールド・赤い輪郭光を維持します。さらにモバイル向けメモリ保護により長時間プレイも安定します。',
+      ko: '다중 기체 전투의 부드러움과 안정성을 크게 높였습니다. 차세대 렌더링 시작을 더 빠르게 개선하고, 중거리 동일 기체를 묶어 그리면서도 기체별 그을림, 피격 플래시, 실드, 적군 붉은 윤곽선을 그대로 유지합니다. 모바일 메모리 보호 기능으로 장시간 플레이도 안정적입니다.',
+      th: 'ยกระดับความลื่นไหลและความเสถียรสำหรับการรบหลายเครื่อง เริ่มต้นระบบกราฟิกรุ่นใหม่ได้เร็วขึ้น รวมการวาดหุ่นรุ่นเดียวกันระยะกลางพร้อมคงรอยไหม้ แสงโดนโจมตี โล่ และขอบแดงฝ่ายตรงข้ามแยกแต่ละเครื่อง รวมถึงระบบจัดการหน่วยความจำมือถือเพื่อเล่นต่อเนื่องได้อย่างมั่นใจ'
+    },
+    highlights: {
+      en: [
+        'Faster, cleaner graphics startup: modern desktop and mobile browsers now initialize graphics once without redundant probing or silent slow-mode fallbacks.',
+        'Smarter mid-range crowd battles: nearby duplicate units batch into a single draw call while keeping individual scorch marks, hit flashes, overdrive glow, active beam shields and enemy rim outlines.',
+        'iPhone multi-unit memory guard: mobile sessions skip unused ultra-high detail meshes and automatically unload idle unit models to stay comfortably within device limits.'
+      ],
+      'zh-HK': [
+        '啟動更快更穩：桌面同手機瀏覽器改為單次繪圖初始化，唔再重複探測或無聲跌去低速相容模式。',
+        '中距離群戰更輕快：同款機體自動合併繪製，每部機嘅焦痕、受擊閃光、爆氣發光、光束盾同敵機紅邊依然各自獨立。',
+        '手機記憶體護欄：iPhone 版自動跳過用唔著嘅最高面數網格，並按需要卸載閒置機體，避免長時間多機切換閃退。'
+      ],
+      'zh-TW': [
+        '啟動更快更穩：桌面與手機瀏覽器改為單次繪圖初始化，不再重複探測或無聲退回低速相容模式。',
+        '中距離群戰更輕快：同款機體自動合併繪製，每架機體的焦痕、受擊閃光、爆氣發光、光束盾與敵機紅邊依然各自獨立。',
+        '手機記憶體護欄：iPhone 版自動跳過用不到的最高面數網格，並依需求卸載閒置機體，避免長時間多機切換閃退。'
+      ],
+      'zh-CN': [
+        '启动更快更稳：桌面与手机浏览器改为单次绘图初始化，不再重复探测或无声退回低速兼容模式。',
+        '中距离群战更轻快：同款机体自动合并绘制，每台机体的焦痕、受击闪光、爆气发光、光束盾与敌机红边依然各自独立。',
+        '手机内存护栏：iPhone 版自动跳过用不到的最高面数网格，并按需卸载闲置机体，避免长时间多机切换闪退。'
+      ],
+      ja: [
+        'より速く安定した起動：重複するアダプタ検出をなくし、予期しない低速モードへの切り替えを防ぎます。',
+        '中距離の群戦描画を最適化：同型機を効率よくまとめ描画しつつ、個別の焦げ跡・被弾発光・シールド・敵機の赤い輪郭光を保持します。',
+        'モバイルメモリ保護：使用しない最高精細メッシュを省き、待機中の機体データを自動解放して長時間の安定動作を守ります。'
+      ],
+      ko: [
+        '더 빠르고 안정적인 시작: 중복 그래픽 탐색을 없애고 예기치 않은 저속 호환 모드 전환을 줄였습니다.',
+        '중거리 교전 최적화: 동일 기체를 효율적으로 묶어 그리며 개별 그을림, 피격 발광, 실드, 적 붉은 윤곽선을 유지합니다.',
+        '모바일 메모리 보호: 사용하지 않는 최고 해상도 메시를 생략하고 유휴 기체를 자동 해제해 장시간 플레이를 보호합니다.'
+      ],
+      th: [
+        'เริ่มต้นเร็วและเสถียรขึ้น: ตัดการตรวจสอบกราฟิกซ้ำซ้อนและลดโอกาสสลับกลับโหมดช้าโดยไม่แจ้งเตือน',
+        'การรบระยะกลางเบากว่าเดิม: รวมการวาดหุ่นรุ่นเดียวกันอย่างชาญฉลาด โดยยังแยกรอยไหม้ แสงโดนโจมตี โล่ และขอบแดงฝ่ายตรงข้ามครบถ้วน',
+        'ป้องกันหน่วยความจำมือถือ: ข้ามโมเดลละเอียดสูงสุดที่ไม่ได้ใช้และปลดปล่อยข้อมูลหุ่นที่ว่างอัตโนมัติเพื่อให้เล่นต่อเนื่องได้ดีขึ้น'
+      ]
+    },
+    tip: {
+      en: { keys: ['Clash', '1–3', 'E'], text: 'Jump into a crowded 5v5 clash — battle-damaged rivals show independent scorch wear and bright rim outlines while frame pacing stays smooth.' },
+      'zh-HK': { keys: ['混戰', '1–3', 'E'], text: '即刻入 5v5 群戰試下：就算多部同款敵機同時開戰，每部機嘅戰損焦痕、光束盾同紅邊輪廓都清清楚楚兼保持順滑。' },
+      'zh-TW': { keys: ['混戰', '1–3', 'E'], text: '立即進入 5v5 群戰體驗：即使多架同款敵機同時交火，每架機體的戰損焦痕、光束盾與紅邊輪廓都清晰且流暢。' },
+      'zh-CN': { keys: ['混战', '1–3', 'E'], text: '立即进入 5v5 群战体验：即使多台同款敌机同时交火，每台机体的战损焦痕、光束盾与红边轮廓都清晰且流畅。' },
+      ja: { keys: ['対戦', '1–3', 'E'], text: '5v5 の乱戦で、同型機ごとの焦げ跡・ビームシールド・赤い輪郭光と滑らかなフレームを体験してみてください。' },
+      ko: { keys: ['대전', '1–3', 'E'], text: '5v5 난전에서 같은 기체라도 각기 다른 손상 표현과 실드, 붉은 윤곽선, 부드러운 프레임을 확인해 보세요.' },
+      th: { keys: ['ปะทะ', '1–3', 'E'], text: 'ลองเข้าโหมด 5v5 เพื่อชมร่องรอยการต่อสู้ โล่แสง และขอบแดงฝ่ายตรงข้ามที่แยกชัดเจนในทุกเครื่องพร้อมเฟรมเรตที่ลื่นไหล' }
+    }
+  },
+  {
+    id: '2026-12-25-webgpu-self-healing-smooth-peak',
+    version: 'v1.35',
+    date: '2026-12-25',
+    category: 'performance',
+    featured: false,
+    badge: {
+      en: 'STABILITY',
+      'zh-HK': '穩定修復',
+      'zh-TW': '穩定修復',
+      'zh-CN': '稳定修复',
+      ja: '安定化',
+      ko: '안정화',
+      th: 'เสถียรภาพ'
     },
     title: {
       en: 'Cleaner Landmark Rooftops, Smoother Peak Forest Flight & Self-Healing Graphics',

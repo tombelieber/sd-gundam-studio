@@ -7,6 +7,40 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-25-multi-suit-crowd-webgpu-v136': Object.freeze([
+    {
+      id: 'v136-webgpu-engine',
+      kind: 'single',
+      src: M('v136-webgpu-engine.webp'),
+      tag: {
+        en: 'NEXT-GEN ENGINE · CROWD SKINNING',
+        'zh-HK': '次世代繪圖・群戰加速',
+        'zh-TW': '次世代繪圖・群戰加速',
+        'zh-CN': '次世代绘图・群战加速',
+        ja: '次世代描画・複数機高速化',
+        ko: '차세대 렌더링 · 군중 가속',
+        th: 'กราฟิกรุ่นใหม่ · เร่งความเร็วรบหมู่'
+      },
+      title: {
+        en: 'Next-Gen Graphics Startup, Per-Suit Battle Wear & Smart Mobile Memory Guard',
+        'zh-HK': '次世代繪圖單次啟動・獨立機體戰損・手機記憶體護欄',
+        'zh-TW': '次世代繪圖單次啟動・獨立機體戰損・手機記憶體護欄',
+        'zh-CN': '次世代绘图单次启动・独立机体战损・手机内存护栏',
+        ja: '次世代描画の高速起動・個体別ダメージ表現・モバイルメモリ保護',
+        ko: '차세대 렌더링 단일 시작 · 개체별 손상 표현 · 모바일 메모리 보호',
+        th: 'เริ่มต้นกราฟิกรุ่นใหม่เร็วขึ้น · ร่องรอยต่อสู้รายเครื่อง · ป้องกันเมมโมรีมือถือ'
+      },
+      caption: {
+        en: 'Captured live on real hardware graphics: smooth multi-suit WebGPU combat with independent hit flashes, scorch marks, beam shields and crimson enemy rim outlines.',
+        'zh-HK': '實機硬體繪圖截圖：次世代多機群戰順滑流暢，保留每部機獨立嘅受擊閃光、戰損焦痕、光束盾同敵機紅邊輪廓。',
+        'zh-TW': '實機硬體繪圖截圖：次世代多機群戰順暢穩定，保留每架機體獨立的受擊閃光、戰損焦痕、光束盾與敵機紅邊輪廓。',
+        'zh-CN': '实机硬件绘图截图：次世代多机群战顺畅流畅，保留每台机体独立的受击闪光、战损焦痕、光束盾与敌机红边轮廓。',
+        ja: '実機グラフィックスで撮影：被弾フラッシュ・焦げ跡・ビームシールド・赤い輪郭光を個体ごとに維持したまま滑らかな複数機対戦を実現。',
+        ko: '실제 하드웨어 그래픽 캡처: 개체별 피격 플래시, 그을림, 빔 실드, 적 붉은 윤곽선을 유지한 부드러운 다중 기체 교전.',
+        th: 'ภาพจริงจากฮาร์ดแวร์กราฟิก: การรบหลายเครื่องที่ลื่นไหลพร้อมแสงโดนโจมตี รอยไหม้ โล่แสง และขอบแดงฝ่ายตรงข้ามแยกแต่ละเครื่อง'
+      }
+    }
+  ]),
   '2026-12-25-webgpu-self-healing-smooth-peak': Object.freeze([
     {
       id: 'v135-peak-stability',
