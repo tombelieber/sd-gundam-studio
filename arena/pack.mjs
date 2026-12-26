@@ -126,6 +126,7 @@ const paths={
   pavement:texture('pavement','ea99dc0b84e67f2b21b4ab9390256892f91ec31c7add59c05889a08cd634298d'),
   ...(ktx2Paths?{ktx2:ktx2Paths,basis:basisPath}:{}),
   worldV2:fs.existsSync(path.join(assets,'world-v2','manifest.json'))?'/world-v2/':null,
+  hk3d:'/api/hk3d/',
   wasmSimd:fs.existsSync('arena/wasm/arena_simd.wasm')?write(fs.readFileSync('arena/wasm/arena_simd.wasm'),'wasm'):null,
   simCoreWasm:fs.existsSync('arena/wasm/sim_core.wasm')?write(fs.readFileSync('arena/wasm/sim_core.wasm'),'wasm'):null,
   unitTable:fs.existsSync('arena/wasm/unit_table.bin')?write(fs.readFileSync('arena/wasm/unit_table.bin'),'bin'):null,

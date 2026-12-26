@@ -3,6 +3,7 @@ import {openChart} from './chart-controller.mjs'
 import {networkPanel} from './network-panel.mjs'
 import {hitchPanel} from './hitch-panel.mjs'
 import {roomMode,modeName,modeBadge,preferredMode,openWorldModes,battleModes,selectMode,offlineMode} from './battle-modes.mjs'
+import {CLASH_ARENAS,DEFAULT_CLASH_ARENA} from './clash-arenas.mjs'
 import {mountLobbyPanel} from './lobby-ui.mjs'
 import {isFollow,isPvp,isFlight,isPublicRoom} from './network-admission.mjs'
 import {routeLabels} from './network-location.mjs'
@@ -299,6 +300,13 @@ export function panel(options,actions,paths,analytics){
     ]
     const worldCards = openWorldModes.map((mode, i) => card(`world${i}`, mode, worldSummaries[i], worldArt[i], worldTones[i])).join('')
     const matchCards = battleModes.map((mode, i) => card(`type${i}`, mode, matchSummaries[i], i, 'match')).join('')
+    const activeArena = options.clashArena || DEFAULT_CLASH_ARENA
+    const arenaPills = CLASH_ARENAS.map(a => {
+      const sel = a.id === activeArena
+      const lbl = a.label[lang()] || a.label.en
+      return `<button type="button" class="ghost" data-clash-arena="${a.id}" aria-pressed="${sel}" style="flex:1 1 160px;margin:0;padding:8px 10px;border-radius:9px;font-size:12px;border-color:${sel ? '#6deaff' : 'rgba(174,223,255,.28)'};background:${sel ? 'rgba(18,86,118,.62)' : 'rgba(12,32,52,.55)'}">${sel ? '✓ ' : ''}${lbl}</button>`
+    }).join('')
+    const arenaHeading = t('5v5 Clash Battlefield', '5v5 激戰地圖')
     const worldHeading = t('100-Pilot Open World · Victoria Harbour (No AI)', '百人開放世界 · 維港大圖（全真人無 AI）')
     const matchHeading = t('5v5 Small-Map Matches · AI fills open seats', '5v5 小地圖對戰 · AI 自動補位')
     const footer = t(
@@ -309,6 +317,7 @@ export function panel(options,actions,paths,analytics){
     show('modes', t('Game mode', '遊戲模式'),
       `<h3 class="mode-group">${worldHeading}</h3><div class="mode-list">${worldCards}</div>` +
       `<h3 class="mode-group">${matchHeading}</h3><div class="mode-list">${matchCards}</div>` +
+      `<h3 class="mode-group">${arenaHeading}</h3><div id="clashArenaList" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px">${arenaPills}</div>` +
       `<p class="mode-footer">${footer}</p>`)
 
     const bind = (id, mode) => {
@@ -322,6 +331,14 @@ export function panel(options,actions,paths,analytics){
     }
     openWorldModes.forEach((mode, i) => bind(`world${i}`, mode))
     battleModes.forEach((mode, i) => bind(`type${i}`, mode))
+    body.querySelectorAll('[data-clash-arena]').forEach(btn => {
+      btn.onclick = () => {
+        options.clashArena = btn.getAttribute('data-clash-arena') || DEFAULT_CLASH_ARENA
+        selectMode(options, 'clash')
+        actions.edit('mode')
+        dismiss()
+      }
+    })
   }
   function lobby({initialData,onData,onJoinRoom,onQuickJoin,onCreateOwn,done}={}){
     const signal=show('lobby',t('Game Lobby · Live Rooms','遊戲大廳 · 實時房間'),'',done)

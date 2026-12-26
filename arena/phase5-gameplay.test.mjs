@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { FAST_TRAVEL_SPAWNS, applyFastTravel } from './fast-travel.mjs'
 import { CLASH_ARENAS, DEFAULT_CLASH_ARENA, resolveClashArena } from './clash-arenas.mjs'
 import { createPhotoCruiseController, PHOTO_TIMES, PHOTO_WEATHERS } from './photo-cruise.mjs'
+import { groundAt, KAI_TAK_STADIUM } from './map.mjs'
 
 test('all 6 fast-travel landmark spawns teleport cleanly and rebase floating origin', () => {
   assert.equal(FAST_TRAVEL_SPAWNS.length, 6)
@@ -38,4 +39,11 @@ test('photo/street-cruise controller toggles HUD-off cinematic presets cleanly',
   assert.ok(PHOTO_TIMES.includes(st.timeOfDay))
   assert.ok(PHOTO_WEATHERS.includes(st.weather))
   assert.equal(st.quality, 3)
+})
+
+test('Kai Tak Stadium roof provides solid landing surface in open-world/Kai Tak Clash without affecting Kowloon Clash', () => {
+  const kowloonH = groundAt(KAI_TAK_STADIUM.cx, KAI_TAK_STADIUM.cz, 0, { east: 560 })
+  assert.ok(kowloonH < 5, `Kowloon clash bounds should ignore Kai Tak roof, got ${kowloonH}`)
+  const roofH = groundAt(KAI_TAK_STADIUM.cx, KAI_TAK_STADIUM.cz, 0, { east: 1200 })
+  assert.ok(roofH >= 10.5 && roofH <= 11.0, `Expected Kai Tak Stadium roof peak ~10.8, got ${roofH}`)
 })

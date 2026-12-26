@@ -43,9 +43,40 @@ export function nearby(x, z, radius = 5, damageChunks, airspace) {
   return solids
 }
 
+// Official Dec 2026 Kai Tak Sports Park Main Stadium elliptical roof & promenade collider.
+// Active strictly in Open-World / Kai Tak 5v5 Clash (airspace.east > 600); Kowloon 5v5 Clash untouched.
+export const KAI_TAK_STADIUM = Object.freeze({
+  cx: 635.88,
+  cz: -691.64,
+  rx: 23.0,
+  rz: 28.0,
+  rimHeight: 8.6,
+  domePeak: 10.8
+})
+
+export function kaiTakSurfaceAt(x, z, pad = 0) {
+  const rx = KAI_TAK_STADIUM.rx + pad
+  const rz = KAI_TAK_STADIUM.rz + pad
+  const nx = (x - KAI_TAK_STADIUM.cx) / rx
+  const nz = (z - KAI_TAK_STADIUM.cz) / rz
+  const r2 = nx * nx + nz * nz
+  if (r2 <= 1.0) {
+    const dome = Math.sqrt(Math.max(0, 1 - r2))
+    return KAI_TAK_STADIUM.rimHeight + dome * (KAI_TAK_STADIUM.domePeak - KAI_TAK_STADIUM.rimHeight)
+  }
+  // Kai Tak Sports Park plaza & Cruise Terminal runway deck
+  if (x >= 520 && x <= 960 && z >= -820 && z <= -340) return 0.35
+  return -Infinity
+}
+
 export function groundAt(x, z, pad = 0, airspace) {
   if (onDeck(x, z, pad)) return 0
-  return isLand(x, z) ? Math.max(-1, ridgeGrade(x, z, airspace?.peak, airspace?.peakHomes)) : -2.6
+  let h = isLand(x, z) ? Math.max(-1, ridgeGrade(x, z, airspace?.peak, airspace?.peakHomes)) : -2.6
+  if (airspace && airspace.east > 600) {
+    const kt = kaiTakSurfaceAt(x, z, pad)
+    if (kt > h) h = kt
+  }
+  return h
 }
 
 const floorScratch = [], ceilingScratch = [], probeScratch = []

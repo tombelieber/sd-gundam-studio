@@ -10,6 +10,7 @@ import {freeAirspace} from './free-airspace.mjs'
 import {metroLimits} from './flight-limits.mjs'
 import {FAST_TRAVEL_SPAWNS,applyFastTravel} from './fast-travel.mjs'
 import {createPhotoCruiseController} from './photo-cruise.mjs'
+import {DEFAULT_CLASH_ARENA,resolveClashArena} from './clash-arenas.mjs'
 import {createMatch,join,step} from './sim.mjs'
 import {assignBotUnits} from './bots.mjs'
 import {computeSoftAutoAimStep,pickAutoLockTarget} from './sim-aim.mjs'
@@ -107,6 +108,8 @@ try{
   if(isValidPlayableUnit(savedUnit))opts.unit=savedUnit
 }catch{}
 if(!isValidPlayableUnit(opts.unit))opts.unit=0
+if(!opts.clashArena)opts.clashArena=DEFAULT_CLASH_ARENA
+let fullPhotoModeActive=false
 const persistUnit=uid=>{
   const next=isValidPlayableUnit(uid)?uid:0
   opts.unit=next
@@ -346,6 +349,21 @@ if(typeof location==='object'&&String(location.search||'').includes('tsldebug=1'
       if(!next)return false
       opts.weather=next
       return opts.weather
+    },
+    setFullPhotoMode(enabled){
+      fullPhotoModeActive=Boolean(game?.setFullPhotoMode?.(Boolean(enabled))??enabled)
+      return fullPhotoModeActive
+    },
+    getHk3dStats(){
+      return game?.getHk3dStats?.()??null
+    },
+    getLivingCityStats(){
+      return game?.getLivingCityStats?.()??null
+    },
+    setClashArena(id){
+      const arena=resolveClashArena(id)
+      opts.clashArena=arena.id
+      return arena.id
     },
     getQuality(){
       return {q:game?.q??0,setting:opts.quality,weather:opts.weather}
@@ -1512,6 +1530,33 @@ function renderPhotoBar(){
     btn.addEventListener('click',()=>doFastTravel(sp.id))
     bar.appendChild(btn)
   }
+  const weatherPresets=[
+    ['sun',t('Day','日間')],
+    ['sunset',t('Sunset','黃昏')],
+    ['night',t('Night','夜景')],
+    ['storm',t('Typhoon','颱風雨')]
+  ]
+  for(const [wMode,wLabel] of weatherPresets){
+    const wb=document.createElement('button')
+    wb.type='button'
+    wb.textContent=wLabel
+    if(opts.weather===wMode)wb.style.borderColor='#6deaff'
+    wb.addEventListener('click',()=>{
+      opts.weather=wMode
+      renderPhotoBar()
+    })
+    bar.appendChild(wb)
+  }
+  const fullBtn=document.createElement('button')
+  fullBtn.type='button'
+  fullBtn.textContent=fullPhotoModeActive?t('Full 2026 HK Photo: ON','2026 實景全港：開'):t('Full 2026 HK Photo','2026 實景全港')
+  if(fullPhotoModeActive)fullBtn.style.borderColor='#6deaff'
+  fullBtn.addEventListener('click',()=>{
+    fullPhotoModeActive=Boolean(game?.setFullPhotoMode?.(!fullPhotoModeActive)??!fullPhotoModeActive)
+    renderPhotoBar()
+    toast(fullPhotoModeActive?t('Full 2026 HK 3D-PHOTO ON','2026 實景全港 3D-PHOTO 開啟'):t('Destructible CBD Hybrid Mode','可破壞中環混合模式'))
+  })
+  bar.appendChild(fullBtn)
   const snap=document.createElement('button')
   snap.type='button'
   snap.textContent=t('Snapshot PNG','截圖 PNG')
@@ -1529,6 +1574,10 @@ function renderPhotoBar(){
   close.textContent=t('Exit (P)','退出 (P)')
   close.addEventListener('click',()=>togglePhotoCruise())
   bar.appendChild(close)
+  const credit=document.createElement('span')
+  credit.style.cssText='font-size:10px;opacity:.72;align-self:center;padding:0 4px'
+  credit.textContent='© HKSAR LandsD 3D-PHOTO 2026'
+  bar.appendChild(credit)
 }
 function togglePhotoCruise(){
   const st=photoCruise.toggle()
@@ -1568,10 +1617,22 @@ function prewarmSimDestructibles(){
 function enter(){
   const p=pilot()
   prewarmSimDestructibles()
-  if(session.mode==='flight'||session.state.shared)game.prepareFlight()
+  if(session.mode==='flight'||session.state.shared||session.state.arenaId==='kaitak')game.prepareFlight()
   if(session.mode==='flight'){
     session.state.airspace={...freeAirspace(),...metroLimits}
     Object.assign(p,{x:185,y:18,z:24,yaw:-1.34,pitch:-.03})
+  }else if(session.state.arenaId==='kaitak'){
+    const kt=resolveClashArena('kaitak')
+    session.state.airspace={...freeAirspace(),...kt.bounds}
+    game?.ensureWorldV2?.()
+    const players=session.state.players||[]
+    for(let i=0;i<players.length;i++){
+      const pl=players[i]
+      if(!pl||pl.vacant)continue
+      const sp=pl.team===0?kt.blueSpawn:kt.redSpawn
+      const spread=(i%5-2)*12
+      Object.assign(pl,{x:sp.x+spread,y:sp.y,z:sp.z+spread*0.5,yaw:sp.yaw,pitch:-0.05})
+    }
   }
   if(session.mode==='circuit')game.track.start(p)
   session.entered=true
@@ -1632,6 +1693,7 @@ async function launch(mode,room,account,target){
     reconnectCount:0,reconnecting:false,pendingLink:null,reconnector:null}
   if(mode!=='online'){
     current.state=createMatch(mode==='relay'||mode==='clash'?mode:mode==='practice'?undefined:'flight')
+    if(mode==='clash'&&opts.clashArena==='kaitak')current.state.arenaId='kaitak'
     join(current.state,0,opts.role,opts.name,opts.unit??0)
     if(!current.state.flight)assignBotUnits(current.state)
     controls.setUnit?.(opts.unit??0)

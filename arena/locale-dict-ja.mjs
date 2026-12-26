@@ -884,5 +884,12 @@ export const JA_DICT = {
   'Snapshot PNG': 'PNG撮影',
   'Exit (P)': '終了 (P)',
   'Photo Cruise ON (P)': 'フォトモード ON (P)',
-  'Photo Cruise OFF': 'フォトモード OFF'
+  'Photo Cruise OFF': 'フォトモード OFF',
+  'Day': '昼間',
+  'Typhoon': '台風雨',
+  'Full 2026 HK Photo: ON': '2026 実写香港：ON',
+  'Full 2026 HK Photo': '2026 実写香港',
+  'Full 2026 HK 3D-PHOTO ON': '2026 実写香港 3D-PHOTO ON',
+  'Destructible CBD Hybrid Mode': '破壊可能CBDハイブリッド',
+  '5v5 Clash Battlefield': '5v5 激戦マップ'
 }

@@ -874,5 +874,12 @@ export const KO_DICT = {
   'Snapshot PNG': 'PNG 캡처',
   'Exit (P)': '종료 (P)',
   'Photo Cruise ON (P)': '포토 크루즈 ON (P)',
-  'Photo Cruise OFF': '포토 크루즈 OFF'
+  'Photo Cruise OFF': '포토 크루즈 OFF',
+  'Day': '주간',
+  'Typhoon': '태풍비',
+  'Full 2026 HK Photo: ON': '2026 실사 홍콩: ON',
+  'Full 2026 HK Photo': '2026 실사 홍콩',
+  'Full 2026 HK 3D-PHOTO ON': '2026 실사 홍콩 3D-PHOTO ON',
+  'Destructible CBD Hybrid Mode': '파괴 가능 CBD 하이브리드 모드',
+  '5v5 Clash Battlefield': '5v5 격전 전장'
 }

@@ -26,10 +26,10 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-26-mobile-webgl2-stability-v141',
-    version: 'v1.41',
+    id: '2026-12-26-real-hk-3dphoto-2026-v142',
+    version: 'v1.42',
     date: '2026-12-26',
-    category: 'performance',
+    category: 'combat',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -39,6 +39,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Real December 2026 Hong Kong 3D-PHOTO World, Dynamic Day/Night Relighting & Kai Tak 5v5 Clash',
+      'zh-HK': '真實 2026 年 12 月香港實景 3D-PHOTO 世界登場・動態日夜重打光與啟德 5v5 激戰',
+      'zh-TW': '真實 2026 年 12 月香港實景 3D-PHOTO 世界登場・動態日夜重打光與啟德 5v5 激戰',
+      'zh-CN': '真实 2026 年 12 月香港实景 3D-PHOTO 世界登场・动态日夜重打光与启德 5v5 激战',
+      ja: '2026年12月最新・実写香港3D-PHOTOワールド登場＆動的リライティング・啓徳5v5戦場',
+      ko: '2026년 12월 최신 실사 홍콩 3D-PHOTO 월드 · 다이내믹 주야간 리라이팅 · 카이탁 5v5 격전',
+      th: 'โลกฮ่องกง 3D-PHOTO จริง ธ.ค. 2026 · จัดแสงกลางวัน/กลางคืนเรียลไทม์ · สนาม 5v5 ไคตั๊ก'
+    },
+    summary: {
+      en: 'Soar over real December 2026 aerial 3D photogrammetry of Hong Kong — led by the completed Kai Tak Sports Park Main Stadium, Youth Sports Ground, Kai Tak Arena, Cruise Terminal, Central piers, IFC and West Kowloon — streamed seamlessly onto live animated harbour water with real-time Day, Golden Sunset, Neon Night and Typhoon Rain relighting, sculpted Hong Kong traffic, Cantonese neon districts, solid Kai Tak Stadium roof landing, and a selectable Kai Tak 5v5 Clash battlefield.',
+      'zh-HK': '喺瀏覽器直接飛越 2026 年 12 月最新香港官方實景 3D 航拍世界！完整呈現已落成嘅啟德體育園主場館珍珠貝殼外牆與天台太陽能板、青年運動場紅跑道、啟德體藝館、郵輪碼頭、中環碼頭、IFC 與西九龍，並無縫融合動態維港海浪、實時日間／黃金黃昏／霓虹夜景／颱風雨重打光、香港紅的／九巴／小巴／叮叮／高架港鐵交通、啟德主場館天台實體降落，以及可選嘅「啟德體育園＆跑道」5v5 激戰戰場。',
+      'zh-TW': '在瀏覽器直接飛越 2026 年 12 月最新香港官方實景 3D 航拍世界！完整呈現已落成的啟德體育園主場館珍珠貝殼外牆與屋頂太陽能板、青年運動場紅跑道、啟德體藝館、郵輪碼頭、中環碼頭、IFC 與西九龍，並無縫融合動態維港海浪、即時日間／黃金黃昏／霓虹夜景／颱風雨重打光、香港計程車／雙層巴士／小巴／叮叮電車／高架列車交通、啟德主場館屋頂實體降落，以及可選的「啟德體育園＆跑道」5v5 激戰戰場。',
+      'zh-CN': '在浏览器直接飞越 2026 年 12 月最新香港官方实景 3D 航拍世界！完整呈现已落成的启德体育园主场馆珍珠贝壳外墙与屋顶太阳能板、青年运动场红跑道、启德体艺馆、邮轮码头、中环码头、IFC 与西九龙，并无缝融合动态维港海浪、实时日间／黄金黄昏／霓虹夜景／台风雨重打光、香港红的／双层巴士／小巴／叮叮电车／高架列车交通、启德主场馆屋顶实体降落，以及可选的「启德体育园＆跑道」5v5 激战战场。',
+      ja: '2026年12月最新の公式実写3Dフォトグラメトリで再現された香港の上空を飛行！完成した啓徳スポーツパーク・メインスタジアム、陸上競技場、啓徳アリーナ、クルーズターミナル、セントラル埠頭、IFC、西九龍をリアルタイム配信。動的なビクトリア・ハーバーの波と融合し、昼・夕暮れ・ネオン夜景・台風雨の即時リライティング、香港タクシーや二階建てバス・トラム・高架鉄道、スタジアム屋上着地、5v5「啓徳」戦場選択に対応しました。',
+      ko: '2026년 12월 최신 공식 실사 3D 포토그래메트리로 구현된 홍콩 상공을 비행하세요! 완공된 카이탁 스포츠 파크 메인 스타디움, 육상 트랙, 카이탁 아레나, 크루즈 터미널, 센트럴 부두, IFC, 서구룡을 실시간 스트리밍하며, 생동감 있는 빅토리아 하버 물결, 주간·석양·네온 야경·태풍비 실시간 리라이팅, 홍콩 택시·2층 버스·트램·고가 열차, 스타디움 지붕 착륙, 5v5 카이탁 격전 전장 선택을 지원합니다.',
+      th: 'ทะยานเหนือโลกฮ่องกง 3D-PHOTO จริงล่าสุดเดือนธันวาคม 2026 ทั้งสนามกีฬาไคตั๊กที่สร้างเสร็จสมบูรณ์ ลู่วิ่ง อารีน่า ท่าเรือสำราญ ท่าเรือเซ็นทรัล IFC และเวสต์เกาลูน ผสานคลื่นอ่าววิคตอเรียจริง พร้อมระบบจัดแสงกลางวัน ยามเย็น ราตรีนีออน พายุฝน รถแท็กซี่แดง รถเมล์สองชั้น รถราง รถไฟฟ้าลอยฟ้า ลานจอดบนหลังคาสนามไคตั๊ก และสนามรบ 5v5 ไคตั๊กที่เลือกเล่นได้ทันที'
+    },
+    highlights: {
+      en: [
+        'Official December 2026 Hong Kong 3D-PHOTO Streaming: real aerial photogrammetry across Kai Tak Sports Park, Cruise Terminal, Kowloon Bay, West Kowloon and Central, seamlessly joined with live animated Victoria Harbour water.',
+        'Real-Time Day, Sunset, Neon Night & Typhoon Relighting: switch time-of-day, weather, and Full 2026 HK Photo mode directly in the Photo Cruise Bar (P) with illuminated building windows, stadium floodlights and wet-roof rain reflections.',
+        'Living Hong Kong Streets, Stadium Roof Landing & Kai Tak 5v5 Clash: sculpted Hong Kong red taxis, double-decker buses, minibuses, Ding-Ding trams, 8-car elevated trains, Cantonese neon signs, rain umbrellas, solid Kai Tak Stadium roof collision, and selectable Kai Tak 5v5 Clash in the Modes menu.'
+      ],
+      'zh-HK': [
+        '官方 2026 年 12 月香港實景 3D-PHOTO 串流：真實呈現啟德體育園主場館、郵輪碼頭、九龍灣、西九龍與中環實景，並自動濾除平面水塊以無縫銜接動態維港海浪。',
+        '實時日間・黃昏・霓虹夜景・颱風雨重打光：於拍照漫遊欄（P）即時切換光影天氣及「2026 實景全港」模式，展現高樓室內窗燈、主場館夜景投光與雨天濕滑反光。',
+        '立體動態香港街道・天台降落・啟德 5v5 戰場：加入實體香港紅的、九巴雙層巴士、綠色小巴、叮叮電車、8 卡高架港鐵、粵語霓虹燈牌、雨傘人群、啟德主場館天台實體著陸點，並可於模式選單切換「啟德體育園＆跑道」5v5 激戰。'
+      ],
+      'zh-TW': [
+        '官方 2026 年 12 月香港實景 3D-PHOTO 串流：真實呈現啟德體育園主場館、郵輪碼頭、九龍灣、西九龍與中環實景，並無縫銜接動態維港海浪。',
+        '即時日間・黃昏・霓虹夜景・颱風雨重打光：於拍照漫遊列（P）即時切換光影天氣與「2026 實景全港」模式，展現高樓室內窗燈、主場館夜景投光與雨天濕滑反光。',
+        '立體動態香港街道・屋頂降落・啟德 5v5 戰場：加入實體香港計程車、雙層巴士、小巴、叮叮電車、8 節高架列車、粵語霓虹招牌、雨傘人群、啟德主場館屋頂實體著陸點，並可於模式選單切換「啟德體育園＆跑道」5v5 激戰。'
+      ],
+      'zh-CN': [
+        '官方 2026 年 12 月香港实景 3D-PHOTO 串流：真实呈现启德体育园主场馆、邮轮码头、九龙湾、西九龙与中环实景，并无缝衔接动态维港海浪。',
+        '实时日间・黄昏・霓虹夜景・台风雨重打光：在拍照漫游栏（P）即时切换光影天气与「2026 实景全港」模式，展现高楼室内窗灯、主场馆夜景投光与雨天湿滑反光。',
+        '立体动态香港街道・屋顶降落・启德 5v5 战场：加入实体香港红的、双层巴士、小巴、叮叮电车、8 节高架列车、粤语霓虹招牌、雨伞人群、启德主场馆屋顶实体着陆点，并可在模式菜单切换「启德体育园＆跑道」5v5 激战。'
+      ],
+      ja: [
+        '2026年12月公式実写香港3D-PHOTO配信：啓徳スポーツパーク、クルーズターミナル、九龍湾、西九龍、セントラルを実写3Dで再現し、ビクトリア・ハーバーの動的な海面と自然に融合。',
+        '昼・夕暮れ・ネオン夜景・台風雨のリアルタイム再照明：フォトクルーズバー（P）で時間帯や「2026 実写香港」モードを即切替。ビルの窓明かり、スタジアムの夜景ライトアップ、雨天の濡れた反射を描画します。',
+        '活気ある香港の街並み・屋上着地・啓徳5v5戦場：香港タクシー、二階建てバス、ミニバス、トラム、8両高架鉄道、広東語ネオン看板、雨傘の群衆、啓徳スタジアム屋上着地判定、モード画面での啓徳5v5戦場選択を搭載。'
+      ],
+      ko: [
+        '2026년 12월 공식 실사 홍콩 3D-PHOTO 스트리밍: 카이탁 스포츠 파크, 크루즈 터미널, 구룡베이, 서구룡, 센트럴 실사 3D를 실시간 스트리밍하며 빅토리아 하버 물결과 매끄럽게 결합했습니다.',
+        '실시간 주간·석양·네온 야경·태풍비 리라이팅: 포토 크루즈 바(P)에서 시간대·날씨 및 「2026 실사 홍콩」 모드를 즉시 전환해 빌딩 창문 불빛과 스타디움 야간 조명, 빗물 반사를 감상하세요.',
+        '살아있는 홍콩 도심·지붕 착륙·카이탁 5v5 전장: 홍콩 택시, 2층 버스, 미니버스, 트램, 8량 고가 열차, 광둥어 네온 간판, 빗속 우산 군중, 카이탁 스타디움 지붕 착륙 판정 및 모드 메뉴 5v5 카이탁 전장 선택을 지원합니다.'
+      ],
+      th: [
+        'สตรีมฮ่องกง 3D-PHOTO จริง ธ.ค. 2026: แสดงสวนกีฬาไคตั๊ก ท่าเรือสำราญ เกาลูนเบย์ เวสต์เกาลูน และเซ็นทรัลจากภาพถ่ายจริง ผสานกับน้ำทะเลอ่าววิคตอเรียอย่างไร้รอยต่อ',
+        'จัดแสงกลางวัน ยามเย็น ราตรีนีออน และพายุฝนแบบเรียลไทม์: สลับเวลา สภาพอากาศ และโหมดภาพถ่ายฮ่องกง 2026 เต็มรูปแบบได้ทันทีในแถบถ่ายภาพ (P)',
+        'เมืองฮ่องกงมีชีวิต จอดบนหลังคาสนาม และ 5v5 ไคตั๊ก: เพิ่มแท็กซี่แดง รถเมล์สองชั้น มินิบัส รถราง รถไฟฟ้า 8 ตู้ ป้ายไฟนีออนกวางตุ้ง ฝูงชนกางร่ม ลานจอดบนหลังคาสนามไคตั๊ก และเลือกสนาม 5v5 ไคตั๊กได้ในเมนูโหมด'
+      ]
+    },
+    tip: {
+      en: { keys: ['P', 'M'], text: 'Press P in Free Flight to open the Photo Cruise Bar — warp to Kai Tak Sports Park, switch Day/Sunset/Night/Typhoon, or toggle Full 2026 HK Photo mode.' },
+      'zh-HK': { keys: ['P', 'M'], text: '喺自由飛行按 P 開啟拍照漫遊欄：一鍵飛去啟德體育園、即時切換日／黃昏／夜景／颱風雨，或開啟「2026 實景全港」模式！' },
+      'zh-TW': { keys: ['P', 'M'], text: '在自由飛行按 P 開啟拍照漫遊列：一鍵飛往啟德體育園、即時切換日／黃昏／夜景／颱風雨，或開啟「2026 實景全港」模式！' },
+      'zh-CN': { keys: ['P', 'M'], text: '在自由飞行按 P 开启拍照漫游栏：一键飞往启德体育园、即时切换日／黄昏／夜景／台风雨，或开启「2026 实景全港」模式！' },
+      ja: { keys: ['P', 'M'], text: 'フリーフライトで P を押してフォトクルーズバーを開き、啓徳スポーツパークへのワープや昼/夕焼け/夜景/実写全港モード切替を試してみてください。' },
+      ko: { keys: ['P', 'M'], text: '자유 비행에서 P 키를 눌러 포토 크루즈 바를 열고 카이탁 스포츠 파크 워프, 주간/석양/야경 전환, 2026 실사 홍콩 모드를 체험해 보세요.' },
+      th: { keys: ['P', 'M'], text: 'กด P ระหว่างบินอิสระเพื่อเปิดแถบถ่ายภาพ วาร์ปไปสวนกีฬาไคตั๊ก สลับแสงกลางวัน/ยามเย็น/กลางคืน หรือเปิดโหมดภาพถ่ายฮ่องกง 2026 เต็มรูปแบบ' }
+    }
+  },
+  {
+    id: '2026-12-26-mobile-webgl2-stability-v141',
+    version: 'v1.41',
+    date: '2026-12-26',
+    category: 'performance',
+    featured: false,
+    badge: {
+      en: 'STABILITY',
+      'zh-HK': '穩定修復',
+      'zh-TW': '穩定修復',
+      'zh-CN': '稳定修复',
+      ja: '安定化',
+      ko: '안정성',
+      th: 'เสถียรภาพ'
     },
     title: {
       en: 'Mobile Safari & In-App Browser Stability Fix + Intact Hangar Mobile Suit Rendering',

@@ -874,5 +874,12 @@ export const TH_DICT = {
   'Snapshot PNG': 'ถ่ายภาพ PNG',
   'Exit (P)': 'ออก (P)',
   'Photo Cruise ON (P)': 'โหมดถ่ายภาพ เปิด (P)',
-  'Photo Cruise OFF': 'โหมดถ่ายภาพ ปิด'
+  'Photo Cruise OFF': 'โหมดถ่ายภาพ ปิด',
+  'Day': 'กลางวัน',
+  'Typhoon': 'พายุฝน',
+  'Full 2026 HK Photo: ON': 'ภาพถ่ายฮ่องกง 2026: เปิด',
+  'Full 2026 HK Photo': 'ภาพถ่ายฮ่องกง 2026',
+  'Full 2026 HK 3D-PHOTO ON': 'เปิดโหมด 3D-PHOTO ฮ่องกง 2026 เต็มรูปแบบ',
+  'Destructible CBD Hybrid Mode': 'โหมดผสมกลางเมืองทำลายได้',
+  '5v5 Clash Battlefield': 'สนามรบ 5v5 Clash'
 }
