@@ -7,6 +7,72 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-26-instant-hk-3dphoto-streaming-v143': Object.freeze([
+    {
+      id: 'v143-hk3d-instant-day',
+      kind: 'single',
+      src: M('v143-hk3d-instant-day.webp'),
+      tag: {
+        en: 'INSTANT 2026 HK 3D-PHOTO · 4K DETAIL',
+        'zh-HK': '極速 2026 香港實景 3D-PHOTO・4K 細節',
+        'zh-TW': '極速 2026 香港實景 3D-PHOTO・4K 細節',
+        'zh-CN': '极速 2026 香港实景 3D-PHOTO・4K 细节',
+        ja: '超高速 2026 香港実写 3D-PHOTO・4K精細',
+        ko: '초고속 2026 홍콩 실사 3D-PHOTO · 4K 디테일',
+        th: 'สตรีมฮ่องกง 3D-PHOTO 2026 ไวทันใจ · รายละเอียด 4K'
+      },
+      title: {
+        en: 'Instant Nearby Priority Streaming for Kai Tak Sports Park & Full Hong Kong 3D-PHOTO',
+        'zh-HK': '啟德體育園與全港 2026 實景 3D-PHOTO 極速近景優先串流',
+        'zh-TW': '啟德體育園與全港 2026 實景 3D-PHOTO 極速近景優先串流',
+        'zh-CN': '启德体育园与全港 2026 实景 3D-PHOTO 极速近景优先串流',
+        ja: '啓徳スポーツパーク＆香港全域 2026 実写 3D-PHOTO 高速優先ストリーミング',
+        ko: '카이탁 스포츠 파크 & 홍콩 전역 2026 실사 3D-PHOTO 초고속 근거리 우선 스트리밍',
+        th: 'ปรับระบบสตรีมระยะใกล้แบบทันใจสำหรับสวนกีฬาไคตั๊กและฮ่องกง 3D-PHOTO 2026'
+      },
+      caption: {
+        en: 'Smart screen-space streaming now prioritizes nearby landmarks first so Kai Tak Stadium, Youth Sports Ground and harbour piers appear sharply within seconds.',
+        'zh-HK': '升級智能視距優先串流演算法，優先載入眼前近景建築，飛到啟德主場館、青年運動場同中環碼頭幾秒內即呈現高精細實景。',
+        'zh-TW': '升級智慧視距優先串流演算法，優先載入眼前近景建築，飛抵啟德主場館、青年運動場與中環碼頭幾秒內即呈現高精細實景。',
+        'zh-CN': '升级智能视距优先串流算法，优先加载眼前近景建筑，飞抵启德主场馆、青年运动场与中环码头几秒内即呈现高精细实景。',
+        ja: '近距離のランドマークを最優先で読み込むスマートストリーミングへ刷新し、啓徳スタジアムや陸上競技場、埠頭が数秒で高精細に表示されます。',
+        ko: '근거리 랜드마크를 최우선으로 불러오는 스마트 스트리밍으로 업그레이드해 카이탁 스타디움과 육상 트랙, 부두가 몇 초 만에 선명하게 펼쳐집니다.',
+        th: 'อัปเกรดระบบสตรีมแบบจัดลำดับความสำคัญระยะใกล้ ทำให้สนามกีฬาไคตั๊ก ลู่วิ่ง และท่าเรือแสดงผลคมชัดภายในไม่กี่วินาที'
+      }
+    },
+    {
+      id: 'v143-hk3d-instant-night',
+      kind: 'single',
+      src: M('v143-hk3d-instant-night.webp'),
+      tag: {
+        en: 'NEON NIGHT SKYLINE RELIGHT',
+        'zh-HK': '霓虹夜景天際線重打光',
+        'zh-TW': '霓虹夜景天際線重打光',
+        'zh-CN': '霓虹夜景天际线重打光',
+        ja: 'ネオン夜景スカイライン・リライト',
+        ko: '네온 야경 스카이라인 리라이팅',
+        th: 'แสงนีออนขอบฟ้ายามค่ำคืน'
+      },
+      title: {
+        en: 'Crisp Architectural Night Lighting & Shared Desktop/Web Hong Kong Photogrammetry',
+        'zh-HK': '建築級霓虹夜景燈光與跨平台實景香港渲染',
+        'zh-TW': '建築級霓虹夜景燈光與跨平台實景香港渲染',
+        'zh-CN': '建筑级霓虹夜景灯光与跨平台实景香港渲染',
+        ja: '建築グレードの夜景ライトアップ＆共通フォトグラメトリ描画',
+        ko: '건축급 네온 야경 조명 & 크로스플랫폼 실사 홍콩 렌더링',
+        th: 'แสงอาคารยามค่ำคืนคมชัดและเรนเดอร์ฮ่องกงจริงข้ามแพลตฟอร์ม'
+      },
+      caption: {
+        en: 'Unified relighting renders Kai Tak Stadium floodlights, Kowloon Bay glass towers and waterfront twilight reflections crisply across both browser and native 4K views.',
+        'zh-HK': '統一實時重打光於瀏覽器與 4K 原生渲染同步呈現啟德主場館紫藍投光、九龍灣大廈窗燈與維港暮色反光。',
+        'zh-TW': '統一即時重打光於瀏覽器與 4K 原生渲染同步呈現啟德主場館紫藍投光、九龍灣大廈窗燈與維港暮色反光。',
+        'zh-CN': '统一实时重打光在浏览器与 4K 原生渲染同步呈现启德主场馆紫蓝投光、九龙湾大厦窗灯与维港暮色反光。',
+        ja: '統一リライティングにより、啓徳スタジアムのライトアップや九龍湾の高層ビル群、水面の反射をブラウザとネイティブ4Kの両方で鮮明に描画します。',
+        ko: '통합 리라이팅으로 카이탁 스타디움 야간 조명과 구룡베이 고층 빌딩 창문 불빛, 수면 반사를 브라우저와 네이티브 4K 모두에서 선명하게 표현합니다.',
+        th: 'ระบบจัดแสงเดียวแสดงไฟสนามกีฬาไคตั๊ก ตึกสูงเกาลูนเบย์ และเงาสะท้อนริมน้ำอย่างคมชัดทั้งบนเบราว์เซอร์และ 4K เนทีฟ'
+      }
+    }
+  ]),
   '2026-12-26-real-hk-3dphoto-2026-v142': Object.freeze([
     {
       id: 'v142-hk3d-photo-day',

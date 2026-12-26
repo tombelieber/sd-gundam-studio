@@ -4,6 +4,7 @@
 pub const SHARED_VOLUMETRIC_SKY: &str = include_str!("../../../shaders/wgsl/volumetric_sky.wgsl");
 pub const SHARED_PARALLAX_INTERIOR: &str = include_str!("../../../shaders/wgsl/parallax_interior.wgsl");
 pub const SHARED_WET_ASPHALT_SSR: &str = include_str!("../../../shaders/wgsl/wet_asphalt_ssr.wgsl");
+pub const SHARED_HK3D_RELIGHT: &str = include_str!("../../../shaders/wgsl/hk3d_relight.wgsl");
 
 const CAMERA_UNIFORM_WGSL: &str = r#"
 struct FrameUniforms {
@@ -102,7 +103,7 @@ fn vs_main(@builtin(vertex_index) vid: u32) -> WaterOut {{
         vec2<f32>(-s, -s), vec2<f32>(s, s), vec2<f32>(-s, s),
     );
     let xz = corners[vid];
-    let wp = vec3<f32>(xz.x, -0.35, xz.y);
+    let wp = vec3<f32>(xz.x, -1.0, xz.y);
     var out: WaterOut;
     out.world_pos = wp;
     out.clip_pos = frame.view_proj * vec4<f32>(wp, 1.0);
@@ -303,6 +304,70 @@ fn fs_main(in: LmOut) -> @location(0) vec4<f32> {{
     let em_boost = 0.75 + frame.sun_dir.w * 1.65 + frame.atmosphere.x * 0.55;
     let lit = diff + spec + in.emissive * em_boost;
     return vec4<f32>(aces_tonemap(fog_blend(lit, dist, frame)), 1.0);
+}}
+"#
+    )
+}
+
+pub fn compose_hk3d_photo_shader() -> String {
+    format!(
+        r#"{SHARED_HK3D_RELIGHT}
+{CAMERA_UNIFORM_WGSL}
+
+@group(0) @binding(0)
+var<uniform> frame: FrameUniforms;
+
+@group(1) @binding(0)
+var photo_tex: texture_2d<f32>;
+
+@group(1) @binding(1)
+var photo_samp: sampler;
+
+struct PhotoIn {{
+    @location(0) pos: vec3<f32>,
+    @location(1) norm: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+}};
+
+struct PhotoOut {{
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) world_pos: vec3<f32>,
+    @location(1) world_norm: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+}};
+
+@vertex
+fn vs_main(v: PhotoIn) -> PhotoOut {{
+    var out: PhotoOut;
+    out.world_pos = v.pos;
+    out.world_norm = normalize(v.norm);
+    out.uv = v.uv;
+    out.clip_pos = frame.view_proj * vec4<f32>(v.pos, 1.0);
+    return out;
+}}
+
+@fragment
+fn fs_main(in: PhotoOut) -> @location(0) vec4<f32> {{
+    let albedo = textureSample(photo_tex, photo_samp, in.uv).rgb;
+    let fog_day = vec3<f32>(0.56, 0.72, 0.88);
+    let fog_golden = vec3<f32>(0.78, 0.46, 0.34);
+    let fog_night = vec3<f32>(0.035, 0.06, 0.12);
+    let fc = mix(mix(fog_day, fog_golden, frame.atmosphere.x), fog_night, frame.sun_dir.w);
+
+    var u: Hk3dRelightUniforms;
+    u.eye_pos = frame.eye_pos.xyz;
+    u.time_sec = frame.eye_pos.w;
+    u.sun_dir = frame.sun_dir.xyz;
+    u.night_factor = frame.sun_dir.w;
+    u.fog_color = fc;
+    u.golden_factor = frame.atmosphere.x;
+    u.wetness = frame.atmosphere.w;
+    u.fog_density = select(0.00046, 0.00062, frame.sun_dir.w > 0.5);
+    u._pad0 = 0.0;
+    u._pad1 = 0.0;
+
+    let lit = eval_hk3d_relight(albedo, in.world_pos, in.world_norm, u);
+    return vec4<f32>(aces_tonemap(lit), 1.0);
 }}
 "#
     )

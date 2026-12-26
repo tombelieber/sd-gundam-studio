@@ -1,7 +1,8 @@
 use crate::shaders::{
-    compose_building_shader, compose_landmark_shader, compose_sky_shader, compose_water_shader,
+    compose_building_shader, compose_hk3d_photo_shader, compose_landmark_shader,
+    compose_sky_shader, compose_water_shader,
 };
-use crate::world_pack::{BuildingInstance, LandmarkVertex, LoadedWorldPack};
+use crate::world_pack::{BuildingInstance, LandmarkVertex, LoadedWorldPack, PhotoVertex};
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use image::{ImageBuffer, Rgba};
@@ -81,16 +82,22 @@ pub fn camera_preset(name: &str) -> (Vec3, Vec3) {
     match name {
         "cruise-runway" => (Vec3::new(760.0, 38.0, -295.0), Vec3::new(925.0, 6.0, -420.0)),
         "harbour-skyline" => (Vec3::new(-40.0, 74.0, -320.0), Vec3::new(-110.0, 26.0, 140.0)),
-        _ => (Vec3::new(568.0, 28.0, -616.0), Vec3::new(638.0, 7.5, -694.0)),
+        _ => (Vec3::new(592.0, 28.0, -610.0), Vec3::new(638.0, 6.5, -692.0)),
     }
 }
 
 fn time_preset_params(name: &str) -> ([f32; 4], [f32; 4]) {
     match name {
-        "day" => ([0.45, 0.72, 0.52, 0.0], [0.0, 0.0, 0.42, 0.08]),
-        "night" => ([-0.35, 0.20, -0.80, 0.92], [0.15, 0.0, 0.38, 0.65]),
-        _ => ([0.62, 0.28, -0.73, 0.34], [0.78, 0.0, 0.48, 0.22]), // golden twilight
+        "day" => ([0.45, 0.72, 0.52, 0.0], [0.0, 0.0, 0.35, 0.0]),
+        "night" => ([-0.35, 0.20, -0.80, 0.96], [0.08, 0.0, 0.38, 0.25]),
+        _ => ([0.62, 0.28, -0.73, 0.14], [0.88, 0.0, 0.44, 0.08]), // warm golden twilight
     }
+}
+
+struct PhotoGpuDraw {
+    vbuf: wgpu::Buffer,
+    count: u32,
+    bg: wgpu::BindGroup,
 }
 
 struct GpuPipelines {
@@ -100,16 +107,20 @@ struct GpuPipelines {
     water_pipe: wgpu::RenderPipeline,
     bld_pipe: wgpu::RenderPipeline,
     lm_pipe: wgpu::RenderPipeline,
+    photo_pipe: wgpu::RenderPipeline,
     cube_buf: wgpu::Buffer,
     bld_inst_buf: wgpu::Buffer,
     bld_count: u32,
     lm_buf: wgpu::Buffer,
     lm_count: u32,
+    photo_draws: Vec<PhotoGpuDraw>,
 }
 
 fn build_pipelines(
     device: &wgpu::Device,
+    queue: &wgpu::Queue,
     format: wgpu::TextureFormat,
+    sample_count: u32,
     pack: &LoadedWorldPack,
 ) -> GpuPipelines {
     let uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -193,7 +204,11 @@ fn build_pipelines(
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             }),
-            multisample: wgpu::MultisampleState::default(),
+            multisample: wgpu::MultisampleState {
+                count: sample_count,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
             multiview: None,
             cache: None,
         })
@@ -276,6 +291,138 @@ fn build_pipelines(
         usage: wgpu::BufferUsages::VERTEX,
     });
 
+    let photo_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("PhotoTexBGL"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ],
+    });
+    let photo_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("PhotoLayout"),
+        bind_group_layouts: &[&bgl, &photo_bgl],
+        push_constant_ranges: &[],
+    });
+    let photo_wgsl = compose_hk3d_photo_shader();
+    let photo_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("PhotoPipe"),
+        source: wgpu::ShaderSource::Wgsl(photo_wgsl.into()),
+    });
+    let photo_attrs = [
+        wgpu::VertexAttribute { offset: 0, shader_location: 0, format: wgpu::VertexFormat::Float32x3 },
+        wgpu::VertexAttribute { offset: 12, shader_location: 1, format: wgpu::VertexFormat::Float32x3 },
+        wgpu::VertexAttribute { offset: 24, shader_location: 2, format: wgpu::VertexFormat::Float32x2 },
+    ];
+    let photo_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("PhotoPipe"),
+        layout: Some(&photo_layout),
+        vertex: wgpu::VertexState {
+            module: &photo_shader,
+            entry_point: Some("vs_main"),
+            buffers: &[wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<PhotoVertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &photo_attrs,
+            }],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &photo_shader,
+            entry_point: Some("fs_main"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::REPLACE),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            strip_index_format: None,
+            front_face: wgpu::FrontFace::Ccw,
+            cull_mode: None,
+            polygon_mode: wgpu::PolygonMode::Fill,
+            unclipped_depth: false,
+            conservative: false,
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth32Float,
+            depth_write_enabled: true,
+            depth_compare: wgpu::CompareFunction::Less,
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState {
+            count: sample_count,
+            mask: !0,
+            alpha_to_coverage_enabled: false,
+        },
+        multiview: None,
+        cache: None,
+    });
+
+    let photo_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("PhotoSampler"),
+        address_mode_u: wgpu::AddressMode::ClampToEdge,
+        address_mode_v: wgpu::AddressMode::ClampToEdge,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::FilterMode::Linear,
+        anisotropy_clamp: 4,
+        ..Default::default()
+    });
+    let mut photo_draws = Vec::with_capacity(pack.photo_batches.len());
+    for batch in &pack.photo_batches {
+        let tex = device.create_texture_with_data(
+            queue,
+            &wgpu::TextureDescriptor {
+                label: Some("HK3DPhotoTex"),
+                size: wgpu::Extent3d {
+                    width: batch.tex_w.max(1),
+                    height: batch.tex_h.max(1),
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &batch.tex_rgba,
+        );
+        let tv = tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("PhotoTexBG"),
+            layout: &photo_bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&tv) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&photo_sampler) },
+            ],
+        });
+        let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("PhotoVerts"),
+            contents: bytemuck::cast_slice(&batch.verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        photo_draws.push(PhotoGpuDraw { vbuf, count: batch.verts.len() as u32, bg });
+    }
+
     GpuPipelines {
         uniform_buf,
         bind_group,
@@ -283,11 +430,13 @@ fn build_pipelines(
         water_pipe,
         bld_pipe,
         lm_pipe,
+        photo_pipe,
         cube_buf,
         bld_inst_buf,
         bld_count: pack.buildings.len() as u32,
         lm_buf,
         lm_count: pack.landmark_verts.len() as u32,
+        photo_draws,
     }
 }
 
@@ -304,6 +453,7 @@ fn encode_scene(
     queue: &wgpu::Queue,
     encoder: &mut wgpu::CommandEncoder,
     color_view: &wgpu::TextureView,
+    resolve_view: Option<&wgpu::TextureView>,
     depth_view: &wgpu::TextureView,
     pipes: &GpuPipelines,
     sv: &SceneView<'_>,
@@ -328,7 +478,7 @@ fn encode_scene(
         label: Some("MainPass"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view: color_view,
-            resolve_target: None,
+            resolve_target: resolve_view,
             ops: wgpu::Operations {
                 load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.04, g: 0.06, b: 0.12, a: 1.0 }),
                 store: wgpu::StoreOp::Store,
@@ -350,16 +500,25 @@ fn encode_scene(
     pass.draw(0..3, 0..1);
     pass.set_pipeline(&pipes.water_pipe);
     pass.draw(0..6, 0..1);
-    if pipes.bld_count > 0 {
-        pass.set_pipeline(&pipes.bld_pipe);
-        pass.set_vertex_buffer(0, pipes.cube_buf.slice(..));
-        pass.set_vertex_buffer(1, pipes.bld_inst_buf.slice(..));
-        pass.draw(0..36, 0..pipes.bld_count);
-    }
-    if pipes.lm_count > 0 {
-        pass.set_pipeline(&pipes.lm_pipe);
-        pass.set_vertex_buffer(0, pipes.lm_buf.slice(..));
-        pass.draw(0..pipes.lm_count, 0..1);
+    if !pipes.photo_draws.is_empty() {
+        pass.set_pipeline(&pipes.photo_pipe);
+        for d in &pipes.photo_draws {
+            pass.set_bind_group(1, &d.bg, &[]);
+            pass.set_vertex_buffer(0, d.vbuf.slice(..));
+            pass.draw(0..d.count, 0..1);
+        }
+    } else {
+        if pipes.bld_count > 0 {
+            pass.set_pipeline(&pipes.bld_pipe);
+            pass.set_vertex_buffer(0, pipes.cube_buf.slice(..));
+            pass.set_vertex_buffer(1, pipes.bld_inst_buf.slice(..));
+            pass.draw(0..36, 0..pipes.bld_count);
+        }
+        if pipes.lm_count > 0 {
+            pass.set_pipeline(&pipes.lm_pipe);
+            pass.set_vertex_buffer(0, pipes.lm_buf.slice(..));
+            pass.draw(0..pipes.lm_count, 0..1);
+        }
     }
 }
 
@@ -394,6 +553,17 @@ pub fn render_screenshot(
     .map_err(|e| format!("request_device failed: {e}"))?;
 
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let msaa_samples = 4u32;
+    let msaa_tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("OffscreenMsaa4K"),
+        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: msaa_samples,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
     let color_tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("OffscreenColor4K"),
         size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
@@ -408,15 +578,16 @@ pub fn render_screenshot(
         label: Some("OffscreenDepth4K"),
         size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
         mip_level_count: 1,
-        sample_count: 1,
+        sample_count: msaa_samples,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Depth32Float,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
     });
+    let msaa_view = msaa_tex.create_view(&wgpu::TextureViewDescriptor::default());
     let color_view = color_tex.create_view(&wgpu::TextureViewDescriptor::default());
     let depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
-    let pipes = build_pipelines(&device, format, pack);
+    let pipes = build_pipelines(&device, &queue, format, msaa_samples, pack);
 
     let (eye, target) = camera_preset(camera);
     let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
@@ -436,7 +607,8 @@ pub fn render_screenshot(
     encode_scene(
         &queue,
         &mut encoder,
-        &color_view,
+        &msaa_view,
+        Some(&color_view),
         &depth_view,
         &pipes,
         &SceneView { eye, target, width, height, time_sec: 12.0, time_preset },
@@ -489,8 +661,9 @@ pub fn render_screenshot(
     img.save(out_path)
         .map_err(|e| format!("failed to save PNG {}: {e}", out_path.display()))?;
 
+    let photo_verts: usize = pack.photo_batches.iter().map(|b| b.verts.len()).sum();
     println!(
-        "{{\"ok\":true,\"adapter\":\"{}\",\"backend\":\"{:?}\",\"width\":{},\"height\":{},\"bounds\":[{},{},{},{}],\"tiles\":{},\"landmarks\":{},\"buildings\":{},\"landmarkVerts\":{},\"renderMs\":{:.2},\"out\":\"{}\"}}",
+        "{{\"ok\":true,\"adapter\":\"{}\",\"backend\":\"{:?}\",\"msaa\":4,\"width\":{},\"height\":{},\"bounds\":[{},{},{},{}],\"tiles\":{},\"photoBatches\":{},\"photoTris\":{},\"landmarks\":{},\"buildings\":{},\"renderMs\":{:.2},\"out\":\"{}\"}}",
         info.name,
         info.backend,
         width,
@@ -500,9 +673,10 @@ pub fn render_screenshot(
         pack.bounds.north,
         pack.bounds.south,
         pack.tile_count,
+        pack.photo_batches.len(),
+        photo_verts / 3,
         pack.landmark_count,
         pack.buildings.len(),
-        pack.landmark_verts.len(),
         elapsed_ms,
         out_path.display()
     );
@@ -569,7 +743,7 @@ impl ApplicationHandler for InteractiveApp<'_> {
             view_formats: &[],
         });
         self.depth_view = Some(depth_tex.create_view(&wgpu::TextureViewDescriptor::default()));
-        self.pipes = Some(build_pipelines(&device, format, self.pack));
+        self.pipes = Some(build_pipelines(&device, &queue, format, 1, self.pack));
         self.device = Some(device);
         self.queue = Some(queue);
         self.config = Some(config);
@@ -617,6 +791,7 @@ impl ApplicationHandler for InteractiveApp<'_> {
                     queue,
                     &mut encoder,
                     &view,
+                    None,
                     depth_view,
                     pipes,
                     &SceneView {

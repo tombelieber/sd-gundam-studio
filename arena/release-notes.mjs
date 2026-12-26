@@ -26,10 +26,10 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-26-real-hk-3dphoto-2026-v142',
-    version: 'v1.42',
+    id: '2026-12-26-instant-hk-3dphoto-streaming-v143',
+    version: 'v1.43',
     date: '2026-12-26',
-    category: 'combat',
+    category: 'performance',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -39,6 +39,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Instant Kai Tak & Hong Kong 3D-PHOTO Streaming Priority + Unified 4K Photogrammetry Engine',
+      'zh-HK': '啟德與全港 2026 實景 3D-PHOTO 極速近景優先串流・統一 4K 實景渲染引擎',
+      'zh-TW': '啟德與全港 2026 實景 3D-PHOTO 極速近景優先串流・統一 4K 實景渲染引擎',
+      'zh-CN': '启德与全港 2026 实景 3D-PHOTO 极速近景优先串流・统一 4K 实景渲染引擎',
+      ja: '啓徳＆香港 2026 実写 3D-PHOTO 高速近距離優先ストリーミング＆統一4K描画エンジン',
+      ko: '카이탁 & 홍콩 2026 실사 3D-PHOTO 초고속 근거리 우선 스트리밍 + 통합 4K 엔진',
+      th: 'สตรีมฮ่องกง 3D-PHOTO 2026 ไวทันใจขึ้นหลายเท่า พร้อมเอนจินภาพถ่าย 4K แบบครบวงจร'
+    },
+    summary: {
+      en: 'Upgraded the real-time Hong Kong 3D-PHOTO quadtree streamer to prioritize nearby landmarks first instead of expanding distant map indices, cutting Kai Tak Sports Park load time to seconds on live servers. Also expanded the unified photogrammetry relighting engine to power 4K multi-sampled native Metal views alongside browser WebGPU.',
+      'zh-HK': '全面優化香港實景 3D-PHOTO 四叉樹串流優先次序，跳過遠方非必要索引並優先下載眼前近景磚塊，令線上飛去啟德體育園主場館幾秒內即呈現高精細實景；同時將統一實景重打光引擎延伸至原生 4K 多重採樣 Metal 渲染，實現跨瀏覽器與原生端一致畫質。',
+      'zh-TW': '全面優化香港實景 3D-PHOTO 四叉樹串流優先順序，跳過遠方非必要索引並優先下載眼前近景磚塊，讓線上飛抵啟德體育園主場館數秒內即呈現高精細實景；同時將統一實景重打光引擎延伸至原生 4K 多重採樣 Metal 渲染，實現跨瀏覽器與原生端一致畫質。',
+      'zh-CN': '全面优化香港实景 3D-PHOTO 四叉树串流优先顺序，跳过远方非必要索引并优先下载眼前近景砖块，让线上飞抵启德体育园主场馆数秒内即呈现高精细实景；同时将统一实景重打光引擎延伸至原生 4K 多重采样 Metal 渲染，实现跨浏览器与原生端一致画质。',
+      ja: '香港実写3D-PHOTOのクアッドツリー配信優先順位を刷新し、遠方の不要なインデックス展開を省いて目前のランドマークを最優先取得。オンライン環境でも啓徳スポーツパークが数秒で鮮明に表示されます。また統一リライティングをネイティブ4K MSAA描画にも展開しました。',
+      ko: '실시간 홍콩 3D-PHOTO 쿼드트리 스트리밍 우선순위를 개편해 원거리 인덱스 대신 눈앞의 랜드마크를 최우선으로 불러오도록 개선하여 라이브 서버에서도 카이탁 스포츠 파크가 몇 초 만에 선명하게 표시됩니다. 통합 리라이팅 엔진도 4K 멀티샘플 네이티브 렌더링으로 확장했습니다.',
+      th: 'อัปเกรดลำดับความสำคัญการสตรีม 3D-PHOTO ฮ่องกงให้โหลดแลนด์มาร์กใกล้สายตาก่อนแทนการเปิดดัชนีระยะไกล ทำให้สวนกีฬาไคตั๊กแสดงผลคมชัดในไม่กี่วินาทีบนเซิร์ฟเวอร์จริง พร้อมขยายเอนจินจัดแสงภาพถ่ายสู่การเรนเดอร์ 4K เนทีฟ'
+    },
+    highlights: {
+      en: [
+        'Instant Nearby 3D-PHOTO Priority: skips distant low-error sub-indices and fetches visible foreground tiles first with higher HTTP/2 concurrency, eliminating slow initial load over Kai Tak and Central.',
+        'Progressive Coarse-to-Fine Silhouettes: loads nearby medium tiles immediately while full high-detail multi-material roofs refine seamlessly behind them with zero flicker.',
+        'Unified Browser & Native 4K Photogrammetry: shares the exact same Day, Golden Sunset, Neon Night and Typhoon relighting shader across browser WebGPU and 4× MSAA native 4K rendering.'
+      ],
+      'zh-HK': [
+        '近景實景極速優先：自動跳過遠距離低誤差子索引並提高並行串流數，飛去啟德體育園與中環唔再等遠區索引，幾秒即見實景主場館。',
+        '由粗到細無縫過渡：先快速補齊眼前建築輪廓再平滑替換高精細多材質實景磚塊，全程零閃爍無破洞。',
+        '瀏覽器與原生 4K 統一實景重打光：共用同一套日間、黃金黃昏、霓虹夜景與颱風雨重打光著色器，同步支援瀏覽器 WebGPU 與 4× MSAA 原生 4K 渲染。'
+      ],
+      'zh-TW': [
+        '近景實景極速優先：自動跳過遠距離低誤差子索引並提高並行串流數，飛往啟德體育園與中環不再等待遠區索引，數秒即見實景主場館。',
+        '由粗到細無縫過渡：先快速補齊眼前建築輪廓再平滑替換高精細多材質實景磚塊，全程零閃爍無破洞。',
+        '瀏覽器與原生 4K 統一實景重打光：共用同一套日間、黃金黃昏、霓虹夜景與颱風雨重打光著色器，同步支援瀏覽器 WebGPU 與 4× MSAA 原生 4K 渲染。'
+      ],
+      'zh-CN': [
+        '近景实景极速优先：自动跳过远距离低误差子索引并提高并行串流数，飞往启德体育园与中环不再等待远区索引，数秒即见实景主场馆。',
+        '由粗到细无缝过渡：先快速补齐眼前建筑轮廓再平滑替换高精细多材质实景砖块，全程零闪烁无破洞。',
+        '浏览器与原生 4K 统一实景重打光：共用同一套日间、黄金黄昏、霓虹夜景与台风雨重打光着色器，同步支持浏览器 WebGPU 与 4× MSAA 原生 4K 渲染。'
+      ],
+      ja: [
+        '近景3D-PHOTO最優先配信：遠方の低誤差インデックス展開を省き、目の前の実写タイルを高速並列取得して啓徳やセントラルの表示待ちを大幅に短縮。',
+        'シームレスな段階的高精細化：まず近景シルエットを即座に描画し、マルチマテリアル高精細タイルへチラつきなく切り替えます。',
+        'ブラウザ＆ネイティブ4K共通リライティング：昼・夕暮れ・ネオン夜景・台風雨の共通シェーダーをブラウザWebGPUと4×MSAAネイティブ4Kの両方で駆動。'
+      ],
+      ko: [
+        '근거리 3D-PHOTO 최우선 스트리밍: 원거리 저오차 서브 인덱스 탐색을 생략하고 눈앞의 실사 타일을 병렬 우선 수신해 카이탁·센트럴 로딩 시간을 대폭 단축했습니다.',
+        '부드러운 단계별 디테일 전환: 근거리 윤곽을 즉시 채운 뒤 고해상도 멀티머티리얼 타일로 깜빡임 없이 전환합니다.',
+        '브라우저 & 네이티브 4K 통합 리라이팅: 주간·석양·네온 야경·태풍비 셰이더를 브라우저 WebGPU와 4× MSAA 네이티브 4K 렌더링이 동일하게 공유합니다.'
+      ],
+      th: [
+        'สตรีมระยะใกล้แบบทันใจ: ข้ามดัชนีระยะไกลและดึงไทล์ด้านหน้าก่อนแบบขนาน ลดเวลารอโหลดเหนือสวนกีฬาไคตั๊กและเซ็นทรัลลงอย่างมาก',
+        'เพิ่มความคมชัดอย่างต่อเนื่องไร้รอยต่อ: แสดงโครงสร้างระยะใกล้ทันทีแล้วแทนที่ด้วยไทล์หลายพื้นผิวความละเอียดสูงโดยไม่กะพริบ',
+        'ระบบจัดแสงเดียวทั้งเบราว์เซอร์และ 4K เนทีฟ: ใช้เฉดเดอร์กลางวัน ยามเย็น กลางคืน และพายุฝนชุดเดียวกันทั้งบน WebGPU และเนทีฟ 4× MSAA 4K'
+      ]
+    },
+    tip: {
+      en: { keys: ['P', 'M'], text: 'Press P in Solo or Free Flight and click Kai Tak Sports Park — real 2026 stadium photogrammetry now streams in seconds!' },
+      'zh-HK': { keys: ['P', 'M'], text: '喺單人或自由飛行按 P 點選「啟德體育園」——真實 2026 主場館實景而家幾秒內即刻彈出！' },
+      'zh-TW': { keys: ['P', 'M'], text: '在單人或自由飛行按 P 點選「啟德體育園」——真實 2026 主場館實景現在數秒內立即呈現！' },
+      'zh-CN': { keys: ['P', 'M'], text: '在单人或自由飞行按 P 点击「启德体育园」——真实 2026 主场馆实景现在数秒内立即呈现！' },
+      ja: { keys: ['P', 'M'], text: 'ソロまたはフリーフライトで P を押して「啓徳スポーツパーク」を選ぶと、2026年実写スタジアムが数秒で表示されます！' },
+      ko: { keys: ['P', 'M'], text: '솔로 또는 자유 비행에서 P 를 눌러 「카이탁 스포츠 파크」를 선택하면 2026 실사 스타디움이 몇 초 만에 펼쳐집니다!' },
+      th: { keys: ['P', 'M'], text: 'กด P ในโหมดบินอิสระแล้วคลิก Kai Tak Sports Park เพื่อชมสนามกีฬาจริงปี 2026 ที่สตรีมขึ้นจอในไม่กี่วินาที!' }
+    }
+  },
+  {
+    id: '2026-12-26-real-hk-3dphoto-2026-v142',
+    version: 'v1.42',
+    date: '2026-12-26',
+    category: 'combat',
+    featured: false,
+    badge: {
+      en: 'WORLD',
+      'zh-HK': '實景香港',
+      'zh-TW': '實景香港',
+      'zh-CN': '实景香港',
+      ja: '実写香港',
+      ko: '실사 홍콩',
+      th: 'ฮ่องกงจริง'
     },
     title: {
       en: 'Real December 2026 Hong Kong 3D-PHOTO World, Dynamic Day/Night Relighting & Kai Tak 5v5 Clash',

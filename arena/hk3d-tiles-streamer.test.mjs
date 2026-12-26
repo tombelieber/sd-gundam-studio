@@ -289,3 +289,53 @@ test('parseHk3dBinaryTile handles multi-material KTX2 images and unaligned Float
   assert.equal(parsed.parts[0].ktx2Buffer.byteLength, 8)
   assert.equal(parsed.parts[1].ktx2Buffer.byteLength, 8)
 })
+
+test('createHk3dTilesStreamer skips distant low-error external JSONs so nearby bin tiles stream immediately on live CDN', async () => {
+  const ktEcef = gameToEcef(636, 10, -692)
+  const farEcef = gameToEcef(1050, 10, -692) // ~2.1 km east
+  const sampleBin = makeMinimalGlbTriangle([0, 20, 0, 12, 20, 0, 0, 20, 12], [0, 0, 1, 0, 0, 1])
+
+  const tileset11 = {
+    asset: { version: '1.1' },
+    root: {
+      geometricError: 1000,
+      boundingVolume: { box: [ktEcef[0], ktEcef[1], ktEcef[2], 3000, 0, 0, 0, 3000, 0, 0, 0, 500] },
+      children: [
+        {
+          geometricError: 4,
+          transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ktEcef[0], ktEcef[1], ktEcef[2], 1],
+          boundingVolume: { box: [0, 0, 0, 60, 0, 0, 0, 60, 0, 0, 0, 60] },
+          content: { uri: 'Data/KT/near_stadium.bin' }
+        },
+        {
+          geometricError: 10, // SSE at 2100m is ~4.2 <= 13 -> must NOT waste CDN fetches opening this JSON
+          transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, farEcef[0], farEcef[1], farEcef[2], 1],
+          boundingVolume: { box: [0, 0, 0, 60, 0, 0, 0, 60, 0, 0, 0, 60] },
+          content: { uri: 'Data/FAR/distant_l15.json' }
+        }
+      ]
+    }
+  }
+
+  const fetched = []
+  const mockFetch = async url => {
+    fetched.push(url)
+    if (url.endsWith('11/tileset.json')) return { ok: true, json: async () => tileset11 }
+    if (url.endsWith('.bin')) return { ok: true, arrayBuffer: async () => sampleBin.slice(0) }
+    return { ok: true, json: async () => ({ root: { geometricError: 0, boundingVolume: { box: [0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0, 10] } } }) }
+  }
+
+  const scene = new THREE.Scene()
+  const streamer = createHk3dTilesStreamer(scene, THREE, {
+    baseUrl: '/api/hk3d/',
+    fetchImpl: mockFetch,
+    fullPhotoMode: false
+  })
+  await streamer.ensureInit()
+  streamer.update(636, 28, -692, { night: 0, rain: 0, wet: 0.5 }, 1.0)
+  await new Promise(r => setTimeout(r, 20))
+  streamer.update(636, 28, -692, { night: 0, rain: 0, wet: 0.5 }, 1.1)
+  assert.ok(fetched.some(u => u.endsWith('near_stadium.bin')))
+  assert.equal(fetched.some(u => u.endsWith('distant_l15.json')), false)
+  streamer.dispose()
+})

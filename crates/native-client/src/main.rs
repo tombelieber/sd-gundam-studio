@@ -11,6 +11,7 @@ fn parse_arg(args: &[String], flag: &str) -> Option<String> {
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().collect();
+    let hk3d_dir = parse_arg(&args, "--hk3d-dir").map(PathBuf::from);
     let world_dir = parse_arg(&args, "--world-dir")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("world-v2"));
@@ -24,7 +25,11 @@ fn run() -> Result<(), String> {
         .unwrap_or(2160);
     let screenshot = parse_arg(&args, "--screenshot").map(PathBuf::from);
 
-    let pack = world_pack::load_world_pack(&world_dir)?;
+    let pack = if let Some(ref dir) = hk3d_dir {
+        world_pack::load_hk3d_photo_pack(dir)?
+    } else {
+        world_pack::load_world_pack(&world_dir)?
+    };
     // Verify linkage against headless simulation core and 15x12 km world bounds.
     let _sim_ctor: fn(&world_core::WorldAsset, u32) -> sim_core::RoomState = sim_core::RoomState::new;
     let _kt_tile = world_core::WorldBounds::tile_index_15x12(635.88, -691.64);
@@ -47,8 +52,9 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::shaders::{
-        SHARED_PARALLAX_INTERIOR, SHARED_VOLUMETRIC_SKY, SHARED_WET_ASPHALT_SSR,
-        compose_building_shader, compose_landmark_shader, compose_sky_shader, compose_water_shader,
+        SHARED_HK3D_RELIGHT, SHARED_PARALLAX_INTERIOR, SHARED_VOLUMETRIC_SKY,
+        SHARED_WET_ASPHALT_SSR, compose_building_shader, compose_hk3d_photo_shader,
+        compose_landmark_shader, compose_sky_shader, compose_water_shader,
     };
     use super::world_pack::parse_w2c1_bytes;
     use naga::valid::{Capabilities, ValidationFlags, Validator};
@@ -67,10 +73,12 @@ mod tests {
         validate_wgsl("shared/volumetric_sky", SHARED_VOLUMETRIC_SKY);
         validate_wgsl("shared/parallax_interior", SHARED_PARALLAX_INTERIOR);
         validate_wgsl("shared/wet_asphalt_ssr", SHARED_WET_ASPHALT_SSR);
+        validate_wgsl("shared/hk3d_relight", SHARED_HK3D_RELIGHT);
         validate_wgsl("composed/sky", &compose_sky_shader());
         validate_wgsl("composed/water", &compose_water_shader());
         validate_wgsl("composed/building", &compose_building_shader());
         validate_wgsl("composed/landmark", &compose_landmark_shader());
+        validate_wgsl("composed/hk3d_photo", &compose_hk3d_photo_shader());
     }
 
     #[test]

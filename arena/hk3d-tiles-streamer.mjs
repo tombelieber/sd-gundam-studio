@@ -479,7 +479,7 @@ export function createHk3dTilesStreamer(scene, THREE, {
   sseThreshold = 13,
   maxDepth = 28,
   maxVisibleTiles = 180,
-  maxConcurrentFetches = 6,
+  maxConcurrentFetches = 10,
   fullPhotoMode = false,
   upgradeGeometry = null
 } = {}) {
@@ -792,7 +792,9 @@ export function createHk3dTilesStreamer(scene, THREE, {
       }
 
       const sse = (meta.geometricError * sseScale) / surfaceDistM
-      const wantRefine = depth < maxDepth && (sse > sseThreshold || (meta.isExternalJson && surfaceDistM < maxRangeM))
+      // Strictly gate external sub-tileset JSON opens by SSE (or top-level regional index ge>=40)
+      // so live CDN traversal never wastes requests opening hundreds of distant L15/L17 JSONs.
+      const wantRefine = depth < maxDepth && (sse > sseThreshold || (meta.isExternalJson && meta.geometricError >= 40 && surfaceDistM < maxRangeM))
 
       // Track whether this node itself has a mounted resident mesh
       const selfEntry = meta.isBinTile ? resident.get(meta.resolvedUri) : null
@@ -802,7 +804,7 @@ export function createHk3dTilesStreamer(scene, THREE, {
       if (wantRefine) {
         if (meta.isExternalJson && !meta.jsonLoaded) {
           if (!failed.has(meta.resolvedUri)) {
-            fetchCandidates.push({ priority: surfaceDistM * 0.25, kind: 'json', node, meta })
+            fetchCandidates.push({ priority: surfaceDistM, kind: 'json', node, meta })
           }
           if (selfReady) {
             desiredVisible.add(meta.resolvedUri)
@@ -835,6 +837,10 @@ export function createHk3dTilesStreamer(scene, THREE, {
             desiredVisible.add(meta.resolvedUri)
             return true
           }
+          // Also fetch coarse parent bin tile if close & nothing finer is ready yet (instant <1s silhouette fill)
+          if (meta.isBinTile && !resident.has(meta.resolvedUri) && !inflight.has(meta.resolvedUri) && !failed.has(meta.resolvedUri) && surfaceDistM < 1200) {
+            fetchCandidates.push({ priority: surfaceDistM * 0.7, kind: 'bin', node, meta })
+          }
           return false
         }
       }
@@ -846,11 +852,11 @@ export function createHk3dTilesStreamer(scene, THREE, {
           return true
         }
         if (!resident.has(meta.resolvedUri) && !inflight.has(meta.resolvedUri)) {
-          fetchCandidates.push({ priority: surfaceDistM, kind: 'bin', node, meta })
+          fetchCandidates.push({ priority: surfaceDistM < 900 ? surfaceDistM * 0.5 : surfaceDistM, kind: 'bin', node, meta })
         }
         return false
       }
-      if (meta.isExternalJson && !meta.jsonLoaded) {
+      if (meta.isExternalJson && !meta.jsonLoaded && sse > sseThreshold * 0.6) {
         fetchCandidates.push({ priority: surfaceDistM, kind: 'json', node, meta })
       }
       return false
