@@ -26,8 +26,8 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-26-instant-hk-3dphoto-streaming-v143',
-    version: 'v1.43',
+    id: '2026-12-26-pwa-webgpu-120hz-guide-v144',
+    version: 'v1.44',
     date: '2026-12-26',
     category: 'performance',
     featured: true,
@@ -39,6 +39,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'One-Tap Fullscreen App Install, WebGPU Upgrade Path & Visual iPhone 120Hz Guide',
+      'zh-HK': '一鍵全螢幕 App 安裝入口、滿血 WebGPU 切換指引與 iPhone 真 120Hz 圖解教學',
+      'zh-TW': '一鍵全螢幕 App 安裝入口、完整 WebGPU 切換指引與 iPhone 真 120Hz 圖解教學',
+      'zh-CN': '一键全屏 App 安装入口、完整 WebGPU 切换指引与 iPhone 真 120Hz 图解教学',
+      ja: 'ワンタップ全画面アプリ導入・フル WebGPU ガイド＆iPhone 真 120Hz 図解設定',
+      ko: '원탭 전체 화면 앱 설치 · 풀 WebGPU 가이드 및 iPhone 120Hz 설정 안내',
+      th: 'ติดตั้งแอปเต็มจอในคลิกเดียว พร้อมคู่มือปลดล็อก WebGPU และ iPhone 120Hz'
+    },
+    summary: {
+      en: 'Launch straight from your Home Screen with zero browser address bar and full WebGPU graphics. Added an adaptive Hangar quick pill, upgraded social in-app browser prompts (one-tap Chrome handoff on Android and Safari → Home Screen guidance on iPhone), live WebGPU/Fullscreen/Hz capability badges, and a visual iPhone 120Hz ProMotion unlock card.',
+      'zh-HK': '加入機庫自適應「安裝 App · 全螢幕 WebGPU + 120Hz」快捷膠囊，幫你由社群內置瀏覽器輕鬆切換至 Safari / Chrome 並加入主畫面，以後唔使再開瀏覽器即享無網址列全螢幕同滿血 WebGPU；安裝視窗同步顯示即時 WebGPU／全螢幕／Hz 狀態徽章及 iPhone 真 120Hz 圖解步驟卡。',
+      'zh-TW': '新增機庫自適應「安裝 App · 全螢幕 WebGPU + 120Hz」快捷膠囊，協助從社群內建瀏覽器輕鬆切換至 Safari / Chrome 並加入主畫面，之後無需再開啟瀏覽器即可享受無網址列全螢幕與完整 WebGPU；安裝視窗同步顯示即時 WebGPU／全螢幕／Hz 狀態徽章與 iPhone 真 120Hz 圖解步驟卡。',
+      'zh-CN': '新增机库自适应「安装 App · 全屏 WebGPU + 120Hz」快捷胶囊，帮助从社交内置浏览器轻松切换至 Safari / Chrome 并添加到主屏幕，之后无需再打开浏览器即可享受无地址栏全屏与完整 WebGPU；安装窗口同步显示实时 WebGPU／全屏／Hz 状态徽章与 iPhone 真 120Hz 图解步骤卡。',
+      ja: 'ホーム画面からアドレスバーなしの全画面＆フル WebGPU で即起動できるハンガー専用ガイドを追加。SNS 内蔵ブラウザからの Safari / Chrome 移行案内（Android はワンタップ Chrome 起動）、WebGPU・全画面・Hz の状態バッジ、iPhone 真 120Hz 解放の視覚的ステップカードを搭載しました。',
+      ko: '홈 화면에서 주소창 없는 전체 화면과 풀 WebGPU로 바로 실행할 수 있는 격납고 퀵 가이드를 추가했습니다. SNS 인앱 브라우저의 Safari / Chrome 전환 안내(Android 원탭 Chrome 열기), 실시간 WebGPU·전체 화면·Hz 상태 배지, iPhone 120Hz 해제 시각 가이드를 제공합니다.',
+      th: 'เพิ่มแถบลัดติดตั้งแอปเต็มจอ WebGPU + 120Hz บนหน้าโรงเก็บ ช่วยสลับจากเบราว์เซอร์ในแอปโซเชียลไปยัง Safari / Chrome และเพิ่มลงหน้าจอโฮมได้ง่ายขึ้น พร้อมป้ายสถานะ WebGPU/เต็มจอ/Hz และการ์ดคู่มือเปิด 120Hz บน iPhone แบบเห็นภาพชัดเจน'
+    },
+    highlights: {
+      en: [
+        'Smart Hangar Quick Pill: appears only when you have not installed the app yet (or when an iPhone is still capped at 60Hz) and hides automatically once installed at full refresh rate.',
+        'In-App Browser to Full WebGPU Flow: preserves your active room link when copying or jumping to Chrome on Android, and guides iPhone players through Safari → Add to Home Screen.',
+        'Visual iPhone 120Hz ProMotion Card: step-by-step Settings → Apps → Safari → Advanced → Feature Flags path showing the exact toggle to switch OFF for smooth 120Hz in both Safari and Home Screen App.'
+      ],
+      'zh-HK': [
+        '智能機庫快捷入口：只喺未安裝 App 或 iPhone 仍鎖定 60Hz 時顯示，安裝並開啟 120Hz 後自動收起零打擾。',
+        '內置瀏覽器直轉滿血 WebGPU：保留當前房間連結，Android 支援一鍵用 Chrome 開啟，iPhone 清晰引導經 Safari 加入主畫面。',
+        'iPhone 120Hz 圖解教學卡：將「設定 › App › Safari › 進階 › Feature Flags」連同關閉 60fps 鎖定開關直接整合到安裝頁內。'
+      ],
+      'zh-TW': [
+        '智慧機庫快捷入口：僅在尚未安裝 App 或 iPhone 仍鎖定 60Hz 時顯示，安裝並啟用 120Hz 後自動隱藏零干擾。',
+        '內建瀏覽器直轉完整 WebGPU：完整保留目前房間連結，Android 支援一鍵以 Chrome 開啟，iPhone 清楚引導透過 Safari 加入主畫面。',
+        'iPhone 120Hz 圖解教學卡：將「設定 › App › Safari › 進階 › Feature Flags」連同關閉 60fps 鎖定開關直接整合至安裝頁內。'
+      ],
+      'zh-CN': [
+        '智能机库快捷入口：仅在尚未安装 App 或 iPhone 仍锁定 60Hz 时显示，安装并启用 120Hz 后自动隐藏零打扰。',
+        '内置浏览器直转完整 WebGPU：完整保留当前房间链接，Android 支持一键用 Chrome 打开，iPhone 清晰引导通过 Safari 添加至主屏幕。',
+        'iPhone 120Hz 图解教学卡：将「设置 › App › Safari › 高级 › Feature Flags」连同关闭 60fps 锁定开关直接整合进安装页内。'
+      ],
+      ja: [
+        'スマートなハンガー案内：アプリ未導入または iPhone が 60Hz 制限時のみ表示され、導入＆120Hz 有効化後は自動で非表示になります。',
+        'SNS 内蔵ブラウザからフル WebGPU へ：参加中のルーム URL を保持したまま Android は Chrome へ直接遷移、iPhone は Safari 経由でホーム画面追加を案内。',
+        'iPhone 120Hz 図解カード：「設定 › アプリ › Safari › 詳細 › Feature Flags」とオフにするスイッチを分かりやすく表示。'
+      ],
+      ko: [
+        '스마트 격납고 퀵 배지: 앱 미설치 또는 iPhone 60Hz 제한 시에만 표시되며, 설치 및 120Hz 활성화 후 자동으로 숨겨집니다.',
+        '인앱 브라우저에서 풀 WebGPU로 전환: 현재 방 링크를 유지한 채 Android Chrome 원탭 이동과 iPhone Safari → 홈 화면 추가 단계를 안내합니다.',
+        'iPhone 120Hz 시각 가이드 카드: 설정 › 앱 › Safari › 고급 › Feature Flags 경로와 끌 토글 항목을 한눈에 보여줍니다.'
+      ],
+      th: [
+        'แถบลัดอัจฉริยะบนโรงเก็บ: แสดงเฉพาะเมื่อยังไม่ได้ติดตั้งแอปหรือ iPhone ยังถูกจำกัดที่ 60Hz และซ่อนอัตโนมัติเมื่อเปิดเต็มรูปแบบแล้ว',
+        'สลับจากเบราว์เซอร์ในแอปสู่ WebGPU เต็มรูปแบบ: เก็บลิงก์ห้องเดิมไว้ครบ รองรับการเปิดใน Chrome บน Android และขั้นตอน Safari สู่หน้าจอโฮมบน iPhone',
+        'การ์ดคู่มือ iPhone 120Hz แบบเห็นภาพ: แสดงเส้นทาง การตั้งค่า › แอป › Safari › ขั้นสูง › Feature Flags พร้อมสวิตช์ที่ต้องปิดอย่างชัดเจน'
+      ]
+    },
+    tip: {
+      en: { keys: ['120Hz', 'App'], text: 'On iPhone, tap Share → Add to Home Screen once in Safari, then switch OFF "Prefer Page Rendering Updates near 60fps" in Safari Feature Flags for fullscreen 120Hz WebGPU!' },
+      'zh-HK': { keys: ['120Hz', 'App'], text: '喺 iPhone Safari 按一次「分享 → 加入主畫面」，再於 Safari Feature Flags 關閉「Prefer Page Rendering Updates near 60fps」，以後桌面一撳即享全螢幕 120Hz WebGPU！' },
+      'zh-TW': { keys: ['120Hz', 'App'], text: '在 iPhone Safari 點一次「分享 → 加入主畫面」，再於 Safari Feature Flags 關閉「Prefer Page Rendering Updates near 60fps」，之後桌面一點即享全螢幕 120Hz WebGPU！' },
+      'zh-CN': { keys: ['120Hz', 'App'], text: '在 iPhone Safari 点一次「分享 → 添加到主屏幕」，再于 Safari Feature Flags 关闭「Prefer Page Rendering Updates near 60fps」，之后桌面一点即享全屏 120Hz WebGPU！' },
+      ja: { keys: ['120Hz', 'App'], text: 'iPhone の Safari で一度「共有 → ホーム画面に追加」し、Feature Flags で 60fps 制限をオフにすると、ホーム画面から全画面 120Hz WebGPU で起動できます！' },
+      ko: { keys: ['120Hz', 'App'], text: 'iPhone Safari에서 한 번만 「공유 → 홈 화면에 추가」하고 Feature Flags에서 60fps 제한을 끄면 홈 화면에서 바로 전체 화면 120Hz WebGPU로 즐길 수 있습니다!' },
+      th: { keys: ['120Hz', 'App'], text: 'บน iPhone แตะ แชร์ → เพิ่มไปยังหน้าจอโฮม ใน Safari เพียงครั้งเดียว แล้วปิด 60fps ใน Safari Feature Flags เพื่อเปิดแอปเต็มจอ 120Hz WebGPU ได้ทันที!' }
+    }
+  },
+  {
+    id: '2026-12-26-instant-hk-3dphoto-streaming-v143',
+    version: 'v1.43',
+    date: '2026-12-26',
+    category: 'performance',
+    featured: false,
+    badge: {
+      en: '3D-PHOTO',
+      'zh-HK': '實景 3D',
+      'zh-TW': '實景 3D',
+      'zh-CN': '实景 3D',
+      ja: '3D-PHOTO',
+      ko: '3D-PHOTO',
+      th: '3D-PHOTO'
     },
     title: {
       en: 'Instant Kai Tak & Hong Kong 3D-PHOTO Streaming Priority + Unified 4K Photogrammetry Engine',

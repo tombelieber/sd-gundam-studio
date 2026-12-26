@@ -115,6 +115,15 @@ h1 span+span{color:var(--ice);font-size:.76em;letter-spacing:.024em;line-height:
 #links{align-items:center;margin-top:6px;gap:11px}
 #links button{font-weight:600;font-size:clamp(13px,.94vw,18px);padding:6px 13px;color:#d6e5ee;min-height:37px}
 #links em{display:none}
+#installPill{display:flex;align-items:center;gap:4px;width:100%;max-width:100%;min-width:0;margin-top:6px;padding:3px 5px 3px 10px;border-radius:999px;border:1px solid rgba(109,234,255,.46);background:linear-gradient(135deg,rgba(16,58,86,.74),rgba(5,20,34,.88));-webkit-backdrop-filter:blur(16px) saturate(160%);backdrop-filter:blur(16px) saturate(160%);box-shadow:inset 0 1px rgba(255,255,255,.22),0 4px 14px rgba(0,12,26,.3);pointer-events:auto;overflow:hidden}
+#installPill[data-mode="ios_120hz"]{border-color:rgba(134,242,255,.65);background:linear-gradient(135deg,rgba(18,74,104,.8),rgba(6,24,42,.9))}
+#installPillOpen{flex:1 1 auto;min-width:0;min-height:30px;padding:3px 4px;gap:6px;justify-content:flex-start;border:0;background:none;box-shadow:none;font:700 12px/1.2 -apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang HK',system-ui,sans-serif;color:#eefaff;text-align:left}
+#installPillOpen:hover{color:#fff}
+#installPill .ip-bolt{flex:none;color:#7ef2ff;font-size:13px;line-height:1}
+#installPill .ip-copy{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#installPill .ip-cue{flex:none;margin-left:auto;color:var(--ice);font-size:16px;line-height:1;font-weight:700}
+#installPillDismiss{flex:none;width:26px;height:26px;min-width:26px;min-height:26px;padding:0;border-radius:999px;border:1px solid rgba(174,223,255,.28);background:rgba(255,255,255,.08);color:#cfe4f5;font-size:14px;line-height:1}
+#installPillDismiss:hover{background:rgba(255,255,255,.18);color:#fff}
 #callsign{position:absolute;right:var(--edge);bottom:12.5%;padding:12px 18px;background:linear-gradient(113deg,transparent,#05152aba 50%,#071a32df);clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px);display:flex;align-items:end;flex-direction:column;text-shadow:0 2px 8px #062237}
 .serial{font:700 clamp(15px,1.28vw,24px)/1 var(--font);letter-spacing:.18em;color:#89f3ff}
 #unit{font-size:clamp(36px,4.15vw,74px);margin-top:9px}
@@ -151,11 +160,11 @@ progress::-webkit-progress-value{background:var(--ice);transition:width .45s}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation-duration:.01ms!important}}
 @media(prefers-reduced-transparency:reduce){
- header,.utility button,footer button,#links button,#drag,.lang-menu,#roles button,.choice button,#rules,#kit,#worldModeSwitch button,.lobby-strip{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+ header,.utility button,footer button,#links button,#drag,.lang-menu,#roles button,.choice button,#rules,#kit,#worldModeSwitch button,.lobby-strip,#installPill{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
  header,.lang-menu{background:#061426}
- .utility button,footer button,#links button,#drag,#roles button,.choice button,#rules,#kit,#worldModeSwitch button,.lobby-strip{background:#0a2036}
+ .utility button,footer button,#links button,#drag,#roles button,.choice button,#rules,#kit,#worldModeSwitch button,.lobby-strip,#installPill{background:#0a2036}
 }
-:is(body.playing,body.in-combat,body:has(#hangar[hidden]),body:has(#shade.in-game),html.in-game) :is(.utility button,footer button,#links button,#drag,#whatsNew,#feedbackBtn,.lang-menu,#roles button,.choice button,#rules,#kit,#worldModeSwitch button,.lobby-strip,#creatorMark){backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background-image:linear-gradient(155deg,rgba(18,38,60,.86),rgba(5,15,28,.93));box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 18px rgba(0,12,24,.38)}
+:is(body.playing,body.in-combat,body:has(#hangar[hidden]),body:has(#shade.in-game),html.in-game) :is(.utility button,footer button,#links button,#drag,#whatsNew,#feedbackBtn,.lang-menu,#roles button,.choice button,#rules,#kit,#worldModeSwitch button,.lobby-strip,#creatorMark,#installPill){backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background-image:linear-gradient(155deg,rgba(18,38,60,.86),rgba(5,15,28,.93));box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 6px 18px rgba(0,12,24,.38)}
 #match{display:grid;grid-template-columns:minmax(0,1fr) minmax(108px,31%);gap:clamp(5px,.6vw,8px);container-type:inline-size}
 #match #quick{white-space:nowrap;gap:.36em;padding:0 clamp(10px,3.8%,22px);font-size:clamp(14px,4.9cqw,30px);justify-content:flex-start}
 #match #quick #launchLabel{white-space:nowrap;min-width:0;flex:0 1 auto}

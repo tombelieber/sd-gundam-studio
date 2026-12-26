@@ -1,4 +1,4 @@
-import {installSettings} from './install-sheet.mjs'
+import {installSettings,openInstallSheet} from './install-sheet.mjs'
 import {openChart} from './chart-controller.mjs'
 import {networkPanel} from './network-panel.mjs'
 import {hitchPanel} from './hitch-panel.mjs'
@@ -201,7 +201,7 @@ export function panel(options,actions,paths,analytics){
       '</div><button id="installApp" class="app-info"><img width="32" height="32" src="/icon-192.png" alt=""><span>'+
       t('Install App','安裝應用程式')+'<small></small></span><em></em></button>'+
       '</div><div class="panel-row">'+button('mapCredits',t('Map & credits','地圖及鳴謝'))+button('done',t('Done','完成'),true)+'</div>',done)
-    installSettings({show,el,t,toast,signal,back(){
+    installSettings({show,el,t,toast,signal,statusInfo,back(){
       settings(done)
       el('installApp').focus()
     }})
@@ -583,5 +583,13 @@ export function panel(options,actions,paths,analytics){
     el('offline').onclick=()=>actions.launch(offlineMode(roomMode(room)))
     el('quit').onclick=actions.leave
   }
-  return {show,clear,dismiss,flights,modes,lobby,invite,pause,chart,connecting,disconnected,settings,callSign,help,whatsNew,feedback,replays,get page(){return page}}
+  function install(done,opts={}){
+    return openInstallSheet({
+      show,el,t,toast,back:done,
+      statusInfo:actions.status?.()||{},
+      shareUrl:opts?.shareUrl||null,
+      focus120Hz:Boolean(opts?.focus120Hz)
+    })
+  }
+  return {show,clear,dismiss,flights,modes,lobby,invite,pause,chart,connecting,disconnected,settings,install,callSign,help,whatsNew,feedback,replays,get page(){return page}}
 }

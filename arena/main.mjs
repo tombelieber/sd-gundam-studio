@@ -969,6 +969,8 @@ const menu=hangar(opts,paths,{
       followCode:info?.followCode ?? null,
       screenHz:measuredHz||0,
       isIos:clientEnv?.os==='ios'||clientEnv?.os==='ipados',
+      isWebGPU:Boolean(game?.isWebGPU),
+      backend:game?.backend||'',
       chart:session?.state?.flight&&session.state.airspace&&{region:session.state.airspace,pilot:pilot(),photo:game.photo}
     }
   },
@@ -2961,6 +2963,7 @@ async function init(){
     }
     game?.setAutoFit?.(autoFitProfile)
     if(game&&opts.fpsCap==='auto'&&!runtimeFallbackReason)game.setMaxTargetHz?.(autoFitProfile.targetHz)
+    menu?.update?.()
   }).catch(()=>{})
   const effLowGpu=lowGpu||clientEnv.lowGpu
   const workerEligible=autoFitProfile.useWorker&&await canUseRenderWorker(view,{lowGpu:effLowGpu,coarseMobile,useWorker:autoFitProfile.useWorker,search:location.search,paths,skipAdapterProbe:hasWebGPU})

@@ -13,6 +13,7 @@ import {isLocaleLoaded,loadLocale} from './locale-loader.mjs'
 import {syncWhatsNewButton} from './whats-new.mjs'
 import {syncFeedbackButton} from './feedback-ui.mjs'
 import {el,t,lang,panel,toast} from './panel.mjs'
+import {installed,canNativeInstall,onInstallChange,resolveInstallState} from './install-sheet.mjs'
 import {isValidPlayableUnit,listPlayableUnits,resolveUnitChassis,resolveUnitLocaleName} from './unit-kit-resolver.mjs'
 
 export function hangar(options,paths,actions,analytics){
@@ -121,15 +122,15 @@ export function hangar(options,paths,actions,analytics){
     copyBtn.id='inAppBannerCopy'
     copyBtn.style.cssText=btnStyle
     copyBtn.onclick=()=>copyTextWithFallback(copyBtn,playShareUrl(),null,toast,t)
-    const soloBtn=document.createElement('button')
-    soloBtn.type='button'
-    soloBtn.id='inAppBannerSolo'
-    soloBtn.style.cssText=btnStyle+';border-color:#49e1ff88;background:rgba(73,225,255,.14);color:#b8f4ff'
-    soloBtn.onclick=()=>{
-      analytics?.track('solo_started',{source:'inapp_banner'})
-      actions.launch('flight')
+    const guideBtn=document.createElement('button')
+    guideBtn.type='button'
+    guideBtn.id='inAppBannerGuide'
+    guideBtn.setAttribute('aria-haspopup','dialog')
+    guideBtn.style.cssText=btnStyle+';border-color:#49e1ff88;background:rgba(73,225,255,.14);color:#b8f4ff'
+    guideBtn.onclick=()=>{
+      ui.install(()=>{ui.clear();actions.dismiss()},{shareUrl:playShareUrl()})
     }
-    row.append(copyBtn,soloBtn)
+    row.append(copyBtn,guideBtn)
     wrap.append(top,row)
     const links=el('links')
     if(links?.parentElement)links.parentElement.append(wrap)
@@ -137,22 +138,78 @@ export function hangar(options,paths,actions,analytics){
     return {
       sync(){
         if(!wrap.isConnected)return
-        wrap.setAttribute('aria-label',t('In-app browser tip','內置瀏覽器提示'))
+        wrap.setAttribute('aria-label',t('Full WebGPU experience tip','滿血 WebGPU 體驗提示'))
         dismiss.ariaLabel=t('Dismiss','關閉')
         copy.textContent=platform==='ios'
-          ?t('Open world PvP & Peaceful work right here · For hosting private rooms or custom callsign, tap ••• → Open in Safari.',
-            '維港百人混戰 PvP 同遊覽飛行免登入即可起飛 · 如需開朋友房或自訂代號請點右上「•••」→ 用 Safari 開啟。')
+          ?t('⚡ Unlock full WebGPU + 120Hz & Fullscreen App: tap ••• → Open in Safari, then Add to Home Screen.',
+            '⚡ 解鎖滿血 WebGPU + 120Hz 全螢幕 App：點右上「•••」→ 用 Safari 開啟，再加入主畫面即免再開瀏覽器。')
           :platform==='android'
-            ?t('Open world PvP & Peaceful work right here · For hosting private rooms or custom callsign, open in Chrome.',
-              '維港百人混戰 PvP 同遊覽飛行免登入即可起飛 · 如需開朋友房或自訂代號請用 Chrome 開啟。')
-            :t('Open world PvP & Peaceful work right here · For hosting private rooms or custom callsign, open in Safari / Chrome.',
-              '維港百人混戰 PvP 同遊覽飛行免登入即可起飛 · 如需開朋友房或自訂代號請用 Safari / Chrome 開啟。')
+            ?t('⚡ Unlock full WebGPU & Fullscreen App: open in Chrome, then tap Install App.',
+              '⚡ 解鎖滿血 WebGPU 全螢幕 App：用 Chrome 開啟再按「安裝應用程式」，以後桌面一撳直入。')
+            :t('⚡ Unlock full WebGPU & Fullscreen App: open in Safari or Chrome and install to Home Screen.',
+              '⚡ 解鎖滿血 WebGPU 全螢幕 App：用 Safari 或 Chrome 開啟並加入主畫面。')
         if(openEl)openEl.textContent=t('Open in Chrome','用 Chrome 開啟')
         copyBtn.textContent=t('Copy link','複製連結')
-        soloBtn.textContent=t('Solo · No login','單人免登入')
+        guideBtn.textContent=platform==='ios'
+          ?t('Install & 120Hz','安裝 + 120Hz 教學')
+          :t('Install App','安裝 App 教學')
       }
     }
   })():null
+  const INSTALL_PILL_DISMISS_KEY='sdgundam.installPillDismissed'
+  let installPillDismissed=false
+  try{installPillDismissed=sessionStorage.getItem(INSTALL_PILL_DISMISS_KEY)==='1'}catch{}
+  function syncInstallPill(){
+    const wrap=el('installPill')
+    if(!wrap)return
+    if(inAppBanner||installPillDismissed){wrap.hidden=true;return}
+    const statusInfo=actions.status?.()||{}
+    const state=resolveInstallState({
+      inApp:false,
+      isInstalled:installed(),
+      isWebGPU:Boolean(statusInfo.isWebGPU),
+      isIos:Boolean(statusInfo.isIos),
+      screenHz:Number(statusInfo.screenHz)||0,
+      canNativePrompt:canNativeInstall()
+    })
+    if(!state.needsPrompt){wrap.hidden=true;return}
+    wrap.hidden=false
+    wrap.dataset.mode=state.pillMode
+    wrap.setAttribute('aria-label',t('Install app for full immersion','安裝全螢幕滿血體驗'))
+    const dismissBtn=el('installPillDismiss')
+    if(dismissBtn)dismissBtn.ariaLabel=t('Dismiss','關閉')
+    const copyEl=el('installPillCopy')
+    if(copyEl){
+      if(state.pillMode==='ios_120hz'){
+        copyEl.textContent=t('Unlock iPhone 120Hz ProMotion','解鎖 iPhone 真 120Hz 流暢模式')
+      }else if(state.pillMode==='ios_install'){
+        copyEl.textContent=t('Install App · Fullscreen WebGPU + 120Hz','安裝 App · 全螢幕 WebGPU + 120Hz')
+      }else if(state.pillMode==='native'){
+        copyEl.textContent=t('Install App · Fullscreen WebGPU','一鍵安裝全螢幕 WebGPU App')
+      }else{
+        copyEl.textContent=t('Install App · Fullscreen','安裝 App · 全螢幕直入')
+      }
+    }
+  }
+  const installPillOpen=el('installPillOpen')
+  if(installPillOpen){
+    installPillOpen.onclick=()=>{
+      const mode=el('installPill')?.dataset?.mode
+      ui.install(()=>{ui.clear();actions.dismiss()},{
+        shareUrl:playShareUrl(),
+        focus120Hz:mode==='ios_120hz'
+      })
+    }
+  }
+  const installPillDismiss=el('installPillDismiss')
+  if(installPillDismiss){
+    installPillDismiss.onclick=()=>{
+      installPillDismissed=true
+      try{sessionStorage.setItem(INSTALL_PILL_DISMISS_KEY,'1')}catch{}
+      syncInstallPill()
+    }
+  }
+  onInstallChange(syncInstallPill)
   function update(){
     const role=options.role
     const unit=isValidPlayableUnit(options.unit)?options.unit:0
@@ -255,6 +312,7 @@ export function hangar(options,paths,actions,analytics){
       else if(isFlight(invite))el('matchHint').textContent=isPvp(invite)?t('Friend room PvP　·　Real pilots only · No AI','自由混戰朋友房　·　全真人無 AI'):t('Friend room　·　Real pilots only · No AI','自由飛行朋友房　·　全真人無 AI')
       else el('matchHint').textContent=t('Friend room 5v5　·　AI fills open seats','5v5 朋友房　·　AI 自動補位')
     }
+    syncInstallPill()
   }
   let localePicker=null
   function language(){
@@ -272,6 +330,7 @@ export function hangar(options,paths,actions,analytics){
       disc.href=cur==='en'?'/privacy#disclaimer':`/privacy?lang=${encodeURIComponent(cur)}#disclaimer`
     }
     inAppBanner?.sync()
+    syncInstallPill()
     update()
   }
   localePicker=mountLocalePicker({

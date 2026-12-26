@@ -7,6 +7,41 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-26-pwa-webgpu-120hz-guide-v144': Object.freeze([
+    {
+      id: 'v144-pwa-webgpu-120hz-diff',
+      kind: 'compare',
+      before: M('v144-pwa-webgpu-120hz-before.webp'),
+      after: M('v144-pwa-webgpu-120hz-after.webp'),
+      tag: {
+        en: 'FULLSCREEN APP · WEBGPU · 120HZ',
+        'zh-HK': '全螢幕 App · WebGPU · 120Hz',
+        'zh-TW': '全螢幕 App · WebGPU · 120Hz',
+        'zh-CN': '全屏 App · WebGPU · 120Hz',
+        ja: '全画面アプリ・WebGPU・120Hz',
+        ko: '전체 화면 앱 · WebGPU · 120Hz',
+        th: 'แอปเต็มจอ · WebGPU · 120Hz'
+      },
+      title: {
+        en: 'Hangar Quick Install Pill + Live WebGPU & iPhone 120Hz ProMotion Guide',
+        'zh-HK': '機庫一鍵全螢幕 App 安裝入口與 iPhone 真 120Hz 教學',
+        'zh-TW': '機庫一鍵全螢幕 App 安裝入口與 iPhone 真 120Hz 教學',
+        'zh-CN': '机库一键全屏 App 安装入口与 iPhone 真 120Hz 教学',
+        ja: 'ハンガー直結アプリ導入ガイド＆iPhone 真 120Hz 設定',
+        ko: '격납고 원탭 앱 설치 가이드 및 iPhone 120Hz 설정 안내',
+        th: 'แถบลัดติดตั้งแอปเต็มจอและคู่มือปลดล็อก iPhone 120Hz'
+      },
+      caption: {
+        en: 'Slide to compare Before (install guide hidden in Settings) vs After (adaptive Hangar quick pill opening live WebGPU/Fullscreen/Hz badges, Home Screen steps and the iPhone 120Hz ProMotion toggle card).',
+        'zh-HK': '左右拉動對比升級前後：舊版安裝教學藏於設定最底；新版於機庫直接提供自適應快捷入口，點開即見即時 WebGPU／全螢幕／Hz 狀態、主畫面安裝步驟同 iPhone 120Hz 關閉鎖定圖解卡。',
+        'zh-TW': '左右拉動對比升級前後：舊版安裝教學藏於設定最底；新版於機庫直接提供自適應快捷入口，點開即見即時 WebGPU／全螢幕／Hz 狀態、主畫面安裝步驟與 iPhone 120Hz 關閉鎖定圖解卡。',
+        'zh-CN': '左右拖动对比升级前后：旧版安装教学藏于设置最底；新版在机库直接提供自适应快捷入口，点开即见实时 WebGPU／全屏／Hz 状态、主屏幕安装步骤与 iPhone 120Hz 关闭锁定图解卡。',
+        ja: 'スライダーで比較：設定画面の奥にあった導入ガイドをハンガーから直接開けるように改善。WebGPU・全画面・Hz 状態バッジと iPhone 120Hz 解放カードを一画面で確認できます。',
+        ko: '슬라이더로 비교하세요: 설정 하단에 숨겨져 있던 설치 안내를 격납고에서 바로 열 수 있으며, WebGPU·전체 화면·Hz 배지와 iPhone 120Hz 해제 카드를 한눈에 확인할 수 있습니다.',
+        th: 'เลื่อนเพื่อเปรียบเทียบ: จากเดิมที่คู่มือติดตั้งซ่อนอยู่ท้ายหน้าตั้งค่า สู่แถบลัดบนโรงเก็บที่เปิดดูสถานะ WebGPU/เต็มจอ/Hz และการ์ดเปิด 120Hz บน iPhone ได้ทันที'
+      }
+    }
+  ]),
   '2026-12-26-instant-hk-3dphoto-streaming-v143': Object.freeze([
     {
       id: 'v143-hk3d-instant-day',
