@@ -1328,7 +1328,8 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
       if(isLost())throw Object.assign(new Error('WebGL context lost during boot warmup'),{code:'CONTEXT_LOST'})
       const extraWarmMeshes=[]
       if(coarseMobile){
-        if(models[initialUnit]?.lod?.[0]&&!isWebGPU)models[initialUnit].lod[0].setIndex(null)
+        const lod0=models[initialUnit]?.lod?.[0]
+        if(lod0&&lod0!==models[initialUnit]?.lod?.[1]&&lod0!==seated?.mesh?.geometry&&!isWebGPU)lod0.setIndex(null)
         if(seated?.mesh){
           for(const lvl of [2,3]){
             const g=models[initialUnit]?.lod?.[lvl]

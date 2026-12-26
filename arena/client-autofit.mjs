@@ -448,6 +448,7 @@ export function selectClientProfile(env = {}, { search = '', savedFallback = nul
       }
     }
   } else {
+    const mobileSafe = lowGpu || inApp || isAndroid || Boolean(env.coarseMobile)
     selected = {
       profile: 'compat-webgl2',
       engine: 'webgl2',
@@ -457,10 +458,10 @@ export function selectClientProfile(env = {}, { search = '', savedFallback = nul
       ios120: false,
       maxDpr: lowGpu ? 1.25 : 1.5,
       targetHz: hz || 60,
-      qualityCap: lowGpu ? 1 : 2,
-      maxResidentRigs: lowGpu ? 3 : 8,
-      rigSoftGpuMb: lowGpu ? 320 : 620,
-      rigHardGpuMb: lowGpu ? 350 : 680,
+      qualityCap: mobileSafe ? 1 : 2,
+      maxResidentRigs: mobileSafe ? 3 : 8,
+      rigSoftGpuMb: mobileSafe ? 320 : 620,
+      rigHardGpuMb: mobileSafe ? 350 : 680,
       fallbackReason: lowGpu ? 'software-gpu' : (inApp ? 'inapp-safe' : (!hasWebGPU ? 'no-webgpu' : 'compat-browser'))
     }
   }

@@ -204,10 +204,33 @@ test('detectClientEnvironment + selectClientProfile classify real-world device m
   assert.equal(androidProf.targetHz, 120)
   assert.equal(androidProf.qualityCap, 2)
 
-  // Low-core Android falls back to compat-webgl2
+  // Low-core Android & Android in-app WebView fall back to compat-webgl2 with mobile-safe caps
   const weakAndroid = selectClientProfile({ ...androidEnv, cores: 4 })
   assert.equal(weakAndroid.profile, 'compat-webgl2')
   assert.equal(weakAndroid.engine, 'webgl2')
+  assert.equal(weakAndroid.qualityCap, 1)
+  assert.equal(weakAndroid.maxResidentRigs, 3)
+  assert.equal(weakAndroid.rigSoftGpuMb, 320)
+  assert.equal(weakAndroid.rigHardGpuMb, 350)
+
+  const androidInAppEnv = detectClientEnvironment({
+    userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 Instagram 360.0.0',
+    platform: 'Linux armv8l',
+    maxTouchPoints: 5,
+    hardwareConcurrency: 8,
+    coarseMobile: true,
+    hasWebGPU: true,
+    hasOffscreenCanvas: true
+  })
+  assert.equal(androidInAppEnv.inApp, true)
+  const androidInAppProf = selectClientProfile(androidInAppEnv)
+  assert.equal(androidInAppProf.profile, 'compat-webgl2')
+  assert.equal(androidInAppProf.engine, 'webgl2')
+  assert.equal(androidInAppProf.qualityCap, 1)
+  assert.equal(androidInAppProf.maxResidentRigs, 3)
+  assert.equal(androidInAppProf.rigSoftGpuMb, 320)
+  assert.equal(androidInAppProf.rigHardGpuMb, 350)
+  assert.equal(androidInAppProf.fallbackReason, 'inapp-safe')
 
   // 5. macOS Metal Chrome -> desktop-webgpu-main (Main-Thread WebGPU, true 0-copy + lockstep 120Hz mouse)
   const macEnv = detectClientEnvironment({

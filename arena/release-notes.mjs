@@ -26,10 +26,10 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-26-hong-kong-kaitak-15x12km-v140',
-    version: 'v1.40',
+    id: '2026-12-26-mobile-webgl2-stability-v141',
+    version: 'v1.41',
     date: '2026-12-26',
-    category: 'combat',
+    category: 'performance',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -39,6 +39,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Mobile Safari & In-App Browser Stability Fix + Intact Hangar Mobile Suit Rendering',
+      'zh-HK': '手機 Safari 與內置瀏覽器閃退修復・格納庫機體完整顯示',
+      'zh-TW': '手機 Safari 與內建瀏覽器閃退修復・格納庫機體完整顯示',
+      'zh-CN': '手机 Safari 与内置浏览器闪退修复・格纳库机体完整显示',
+      ja: 'モバイルSafari・アプリ内ブラウザの強制終了修正＆格納庫機体表示を復旧',
+      ko: '모바일 Safari·인앱 브라우저 크래시 수정 및 격납고 기체 렌더링 복구',
+      th: 'แก้ปัญหาเกมหลุดบน Safari มือถือและเบราว์เซอร์ในแอป พร้อมคืนความคมชัดหุ่นในโรงเก็บ'
+    },
+    summary: {
+      en: 'Fixed a mobile WebGL2 geometry-index issue that corrupted the active mobile suit mesh during startup warmup and triggered graphics resets on iOS 18 Safari and in-app mobile browsers. Also aligned Android in-app browsers to mobile-safe quality and memory caps for smooth, crash-free loading and flight.',
+      'zh-HK': '修復手機 WebGL2 啟動著色器預熱期間意外清除機體索引緩衝區嘅問題，解決 iOS 18 Safari 同內置瀏覽器喺載入及格納庫畫面出現機體破圖同顯示中斷閃退；同時為 Android 內置瀏覽器套用手機安全畫質與記憶體上限，確保快速穩定進入維港飛行。',
+      'zh-TW': '修復手機 WebGL2 啟動著色器預熱期間意外清除機體索引緩衝區的問題，解決 iOS 18 Safari 與內建瀏覽器在載入及格納庫畫面出現機體破圖與顯示中斷閃退；同時為 Android 內建瀏覽器套用手機安全畫質與記憶體上限，確保快速穩定進入維港飛行。',
+      'zh-CN': '修复手机 WebGL2 启动着色器预热期间意外清除机体索引缓冲区的问题，解决 iOS 18 Safari 与内置浏览器在加载及格纳库画面出现机体破图与显示中断闪退；同时为 Android 内置浏览器套用手机安全画质与内存上限，确保快速稳定进入维港飞行。',
+      ja: 'モバイルWebGL2の起動ウォームアップ中に機体メッシュのインデックスが欠落し、iOS 18 Safariやアプリ内ブラウザで描画崩れやグラフィックス切断が起きていた不具合を修正しました。さらにAndroidアプリ内ブラウザにもモバイル向け安全画質・メモリ上限を適用し、安定した起動と飛行を実現しました。',
+      ko: '모바일 WebGL2 시작 워밍업 중 기체 메시 인덱스가 손실되어 iOS 18 Safari와 인앱 브라우저에서 기체 깨짐 및 그래픽 중단이 발생하던 문제를 수정했습니다. Android 인앱 브라우저에도 모바일 안전 화질과 메모리 상한을 적용해 안정적인 로딩과 비행을 보장합니다.',
+      th: 'แก้ไขปัญหาบัฟเฟอร์ดัชนีโมเดลหุ่นสูญหายระหว่างเริ่มทำงานบน WebGL2 มือถือ ซึ่งทำให้หุ่นแตกและกราฟิกรีเซ็ตบน iOS 18 Safari และเบราว์เซอร์ในแอป พร้อมปรับเพดานคุณภาพและหน่วยความจำให้เหมาะกับเบราว์เซอร์ในแอป Android เพื่อการโหลดและบินที่เสถียร'
+    },
+    highlights: {
+      en: [
+        'Eliminated Mobile WebGL2 Startup & Hangar Resets: preserves the shared mobile LOD index buffer during warmup so mobile GPUs no longer submit millions of unindexed vertices.',
+        'Restored Crisp Strike Freedom Hangar & Flight Visuals: mobile WebGL2 browsers render every suit cleanly at full frame rate with zero geometry shattering.',
+        'Mobile-Safe In-App Browser Budgets: Android in-app browsers now inherit mobile quality and resident-suit memory limits to prevent out-of-memory graphics pauses.'
+      ],
+      'zh-HK': [
+        '徹底消除手機 WebGL2 啟動與格納庫顯示中斷：預熱期間保留共用行動端機體索引緩衝區，避免手機 GPU 單幀承受過千萬非索引頂點。',
+        '恢復清晰機體渲染與流暢飛行：iOS 18 Safari 及手機 WebGL2 瀏覽器現可於格納庫與自由飛行完整呈現機體並維持穩定幀率。',
+        '內置瀏覽器記憶體保護：Android 內置瀏覽器自動套用手機安全畫質與駐留機體上限，避免重複重載觸發瀏覽器暫停繪圖。'
+      ],
+      'zh-TW': [
+        '徹底消除手機 WebGL2 啟動與格納庫顯示中斷：預熱期間保留共用行動端機體索引緩衝區，避免手機 GPU 單幀承受上千萬非索引頂點。',
+        '恢復清晰機體渲染與流暢飛行：iOS 18 Safari 與手機 WebGL2 瀏覽器現可於格納庫與自由飛行完整呈現機體並維持穩定幀率。',
+        '內建瀏覽器記憶體保護：Android 內建瀏覽器自動套用手機安全畫質與駐留機體上限，避免重複重載觸發瀏覽器暫停繪圖。'
+      ],
+      'zh-CN': [
+        '彻底消除手机 WebGL2 启动与格纳库显示中断：预热期间保留共用移动端机体索引缓冲区，避免手机 GPU 单帧承受上千万非索引顶点。',
+        '恢复清晰机体渲染与流畅飞行：iOS 18 Safari 与手机 WebGL2 浏览器现可于格纳库与自由飞行完整呈现机体并维持稳定帧率。',
+        '内置浏览器内存保护：Android 内置浏览器自动套用手机安全画质与驻留机体上限，避免重复重载触发浏览器暂停绘图。'
+      ],
+      ja: [
+        'モバイルWebGL2起動・格納庫クラッシュを解消：ウォームアップ時の共有LODインデックス欠落を防ぎ、過剰な頂点描画によるGPU切断を停止。',
+        '格納庫と飛行中の機体表示を完全復旧：iOS 18 SafariやモバイルWebGL2環境でも破綻なく鮮明な機体を描画します。',
+        'アプリ内ブラウザの安全メモリ制限：Androidアプリ内ブラウザにモバイル向け画質・機体常駐上限を適用しました。'
+      ],
+      ko: [
+        '모바일 WebGL2 시작·격납고 그래픽 중단 해소: 워밍업 중 공유 모바일 LOD 인덱스 손실을 막아 과도한 정점 제출로 인한 GPU 리셋을 제거했습니다.',
+        '격납고 및 비행 기체 렌더링 완전 복구: iOS 18 Safari와 모바일 WebGL2 환경에서도 깨짐 없이 선명한 기체를 유지합니다.',
+        '인앱 브라우저 안전 메모리 상한: Android 인앱 브라우저에도 모바일 안전 화질과 상주 기체 제한을 적용했습니다.'
+      ],
+      th: [
+        'แก้ปัญหากราฟิกรีเซ็ตขณะเริ่มเกมและในโรงเก็บบน WebGL2 มือถือ: รักษาดัชนีโมเดล LOD ที่ใช้ร่วมกันไม่ให้สูญหายระหว่างเตรียมเฉดเดอร์',
+        'คืนภาพหุ่นคมชัดทั้งในโรงเก็บและกลางอากาศ: iOS 18 Safari และเบราว์เซอร์ WebGL2 มือถือแสดงผลหุ่นได้สมบูรณ์ไร้รอยแตก',
+        'จำกัดหน่วยความจำปลอดภัยสำหรับเบราว์เซอร์ในแอป: ปรับเพดานคุณภาพและจำนวนหุ่นบนเบราว์เซอร์ในแอป Android เพื่อป้องกันเกมค้าง'
+      ]
+    },
+    tip: {
+      en: { keys: ['SOLO', 'P', 'M'], text: 'Playing on iPhone or an in-app browser? Tap Solo Flight or Free Flight PvP to launch straight into Victoria Harbour.' },
+      'zh-HK': { keys: ['SOLO', 'P', 'M'], text: '用緊 iPhone 或內置瀏覽器？直接按自由飛行或單人飛行即可流暢起飛維多利亞港。' },
+      'zh-TW': { keys: ['SOLO', 'P', 'M'], text: '正在使用 iPhone 或內建瀏覽器？直接點選自由飛行或單人飛行即可流暢起飛維多利亞港。' },
+      'zh-CN': { keys: ['SOLO', 'P', 'M'], text: '正在使用 iPhone 或内置浏览器？直接点击自由飞行或单人飞行即可流畅起飞维多利亚港。' },
+      ja: { keys: ['SOLO', 'P', 'M'], text: 'iPhoneやアプリ内ブラウザでもそのままソロ飛行やフリーフライトPvPへスムーズに出撃できます。' },
+      ko: { keys: ['SOLO', 'P', 'M'], text: 'iPhone이나 인앱 브라우저에서도 바로 솔로 비행이나 자유 비행 PvP로 안정적으로 출격할 수 있습니다.' },
+      th: { keys: ['SOLO', 'P', 'M'], text: 'เล่นบน iPhone หรือเบราว์เซอร์ในแอปอยู่ใช่ไหม? แตะ Solo Flight หรือ Free Flight PvP เพื่อขึ้นบินเหนืออ่าววิคตอเรียได้ทันที' }
+    }
+  },
+  {
+    id: '2026-12-26-hong-kong-kaitak-15x12km-v140',
+    version: 'v1.40',
+    date: '2026-12-26',
+    category: 'combat',
+    featured: false,
+    badge: {
+      en: 'WORLD',
+      'zh-HK': '香港地圖',
+      'zh-TW': '香港地圖',
+      'zh-CN': '香港地图',
+      ja: '香港マップ',
+      ko: '홍콩 맵',
+      th: 'แผนที่ฮ่องกง'
     },
     title: {
       en: 'Expanded 15×12 km Hong Kong & Kai Tak Sports Park, 10 New Landmarks & Photo Cruise Mode',

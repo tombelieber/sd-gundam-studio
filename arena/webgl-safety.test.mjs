@@ -116,4 +116,8 @@ test('production boot, auth, telemetry, and mobile freeze invariants stay locked
   assert.ok(main.includes('isLowGpuSession(')&&main.includes('markLowGpuSession('),'main.mjs must persist low-GPU safe mode after context_lost')
   assert.ok(main.includes('shouldAutoReloadContext(')&&main.includes('loadRecovery'),'main.mjs must guard auto-reload loops and render IAB boot recovery actions')
   assert.ok(webglContext.includes('isContextLost()'),'webgl-context.mjs must reject already-lost WebGL2 contexts before Renderer construction')
+  assert.ok(
+    airspace.includes('lod0!==models[initialUnit]?.lod?.[1]')&&airspace.includes('lod0!==seated?.mesh?.geometry'),
+    'airspace.mjs must never clear index buffer on aliased mobile lod[0]===lod[1] geometry'
+  )
 })

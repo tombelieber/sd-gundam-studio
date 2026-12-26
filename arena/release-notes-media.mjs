@@ -7,6 +7,33 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-26-mobile-webgl2-stability-v141': Object.freeze([
+    {
+      id: 'v141-mobile-webgl2-compare',
+      kind: 'compare',
+      slider: true,
+      before: M('v141-mobile-webgl2-before.webp'),
+      after: M('v141-mobile-webgl2-after.webp'),
+      title: {
+        en: 'Before: Shattered Mobile WebGL2 Mesh & Startup Resets → After: Crisp Intact Strike Freedom at 60 FPS',
+        'zh-HK': '對比：舊版手機 WebGL2 機體破圖閃退 → 新版完整銳利機體穩定 60 FPS',
+        'zh-TW': '對比：舊版手機 WebGL2 機體破圖閃退 → 新版完整銳利機體穩定 60 FPS',
+        'zh-CN': '对比：旧版手机 WebGL2 机体破图闪退 → 新版完整锐利机体稳定 60 FPS',
+        ja: '比較：従来はモバイルWebGL2で機体破綻・切断 → 修正後は鮮明な機体で60FPS安定',
+        ko: '비교: 기존 모바일 WebGL2 기체 깨짐·중단 → 수정 후 선명한 기체와 60FPS 안정',
+        th: 'เทียบ: เดิมโมเดลแตกและเกมหลุดบน WebGL2 มือถือ → ใหม่หุ่นคมชัดสมบูรณ์ลื่น 60 FPS'
+      },
+      caption: {
+        en: 'Same iOS 18 Safari WebGL2 viewport: preserving the shared mobile LOD index buffer eliminates 15M+ unindexed warmup vertices and restores intact Hangar and flight rendering.',
+        'zh-HK': '同一部 iOS 18 Safari WebGL2 視窗：保留共用行動端機體索引緩衝區後，徹底消除開機預熱過千萬異常頂點，格納庫與飛行畫面恢復清晰穩定。',
+        'zh-TW': '同一支 iOS 18 Safari WebGL2 視窗：保留共用行動端機體索引緩衝區後，徹底消除開機預熱上千萬異常頂點，格納庫與飛行畫面恢復清晰穩定。',
+        'zh-CN': '同一台 iOS 18 Safari WebGL2 视窗：保留共用移动端机体索引缓冲区后，彻底消除开机预热上千万异常顶点，格纳库与飞行画面恢复清晰稳定。',
+        ja: '同じiOS 18 Safari WebGL2環境：共有モバイルLODインデックスを保持することで起動時の異常頂点負荷を解消し、格納庫・飛行表示を完全復旧しました。',
+        ko: '동일한 iOS 18 Safari WebGL2 화면: 공유 모바일 LOD 인덱스를 유지해 시작 워밍업의 비정상 정점 부하를 없애고 격납고·비행 렌더링을 복구했습니다.',
+        th: 'หน้าจอ iOS 18 Safari WebGL2 เดียวกัน: การรักษาดัชนีโมเดล LOD ที่ใช้ร่วมกันช่วยตัดจุดยอดผิดปกติกว่า 15 ล้านจุดและคืนภาพโรงเก็บกับการบินที่สมบูรณ์'
+      }
+    }
+  ]),
   '2026-12-26-hong-kong-kaitak-15x12km-v140': Object.freeze([
     {
       id: 'v140-gta6-hk-kaitak',
