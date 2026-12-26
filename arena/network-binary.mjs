@@ -27,6 +27,9 @@ const EVENT_TYPES = [
   'shot', 'hit', 'prime', 'slash', 'missile', 'burst', 'heal',
   'shield', 'fracture', 'ping', 'spawn', 'dash', 'land', 'kill'
 ]
+const DECODE_EVENT_TYPES = [
+  ...EVENT_TYPES, 'clash', 'knockdown', 'podFire'
+]
 const EVENT_CODE = new Map(EVENT_TYPES.map((name, idx) => [name, idx]))
 const EVENT_EXTRA_KEYS = [
   'id', 'target', 'x', 'y', 'z', 'amount', 'combo', 'weapon', 'hand', 'blocked', 'guard',
@@ -868,7 +871,7 @@ export function decodeBinaryFrame(data, previousDamage) {
     if (code === 255) {
       const len = v.getUint8(off); off++
       type = decoder.decode(bytes.subarray(off, off + len)); off += len
-    } else type = EVENT_TYPES[code]
+    } else type = DECODE_EVENT_TYPES[code]
     const mask = v.getUint16(off, true); off += 2
     const ev = { type }
     for (let k = 0; k < EVENT_EXTRA_KEYS.length; k++) {

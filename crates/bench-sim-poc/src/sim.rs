@@ -564,7 +564,7 @@ impl RoomState {
             let pull_x = f32_clamp(to_cx * 0.08, -1.0, 1.0);
             let pull_z = f32_clamp(to_cz * 0.08, -1.0, 1.0);
             let tvx = ((cmd.mx * cy + cmd.mz * sy) + pull_x * 0.35) * move_speed;
-            let tvz = ((-cmd.mx * sy + cmd.mz * cy) + pull_z * 0.35) * move_speed;
+            let tvz = ((cmd.mx * sy - cmd.mz * cy) + pull_z * 0.35) * move_speed;
             let tvy = sp * 10.0 + (26.0 - self.y[i]) * 0.4;
 
             self.vx[i] += (tvx - self.vx[i]) * 0.16;
@@ -587,7 +587,7 @@ impl RoomState {
             if (cmd.buttons & 1) != 0 && self.fire_cd[i] <= 0.0 {
                 let fx = sy * cp;
                 let fy = sp;
-                let fz = cy * cp;
+                let fz = -cy * cp;
                 let tgt_idx = ((i + 1 + (tick as usize % (n - 1))) % n) as usize;
                 self.target[i] = tgt_idx as i8;
 

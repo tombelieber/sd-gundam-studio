@@ -98,6 +98,7 @@ pub struct Sgf4Encoder {
     pub out_lens: [u32; MAX_SEATS],
     pub total_bytes_last_tick: usize,
     pub checksum_last_tick: u32,
+    pub pvp_mode: bool,
 }
 
 impl Default for Sgf4Encoder {
@@ -126,7 +127,13 @@ impl Sgf4Encoder {
             out_lens: [0; MAX_SEATS],
             total_bytes_last_tick: 0,
             checksum_last_tick: 0,
+            pvp_mode: true,
         }
+    }
+
+    #[inline]
+    pub fn set_pvp_mode(&mut self, pvp: bool) {
+        self.pvp_mode = pvp;
     }
 
     pub fn request_full_sync(&mut self, obs: usize) {
@@ -342,19 +349,31 @@ impl Sgf4Encoder {
             for &ev_idx in &sel.event_indices[..sel.event_count] {
                 let ev = &state.events[ev_idx as usize];
                 let scoped_sniper = is_scoped_sniper_shot(ev);
-                let is_fracture = ev.kind == EV_FRACTURE;
-                let need = 23 + if is_fracture { 4 } else { 0 } + if scoped_sniper { 12 } else { 0 };
+                let has_amount = ev.kind == EV_FRACTURE || ev.kind == crate::EV_HIT;
+                let has_combo = ev.kind == crate::EV_SLASH && ev.combo > 0;
+                let has_weapon = scoped_sniper || ev.weapon > 0;
+                let need = 23
+                    + if has_amount { 4 } else { 0 }
+                    + if has_combo { 4 } else { 0 }
+                    + if has_weapon { 4 } else { 0 }
+                    + if scoped_sniper { 8 } else { 0 };
                 if off + need >= self.out_buf.len() {
                     break;
                 }
                 self.out_buf[off] = ev.kind;
                 off += 1;
                 let mut mask: u16 = 0x001f;
-                if is_fracture {
+                if has_amount {
                     mask |= 1 << 5; // amount
                 }
+                if has_combo {
+                    mask |= 1 << 6; // combo
+                }
+                if has_weapon {
+                    mask |= 1 << 7; // weapon
+                }
                 if scoped_sniper {
-                    mask |= (1 << 7) | (1 << 8) | (1 << 12); // weapon, hand, scoped
+                    mask |= (1 << 8) | (1 << 12); // hand, scoped
                 }
                 self.out_buf[off..off + 2].copy_from_slice(&mask.to_le_bytes());
                 off += 2;
@@ -368,14 +387,20 @@ impl Sgf4Encoder {
                 off += 4;
                 self.out_buf[off..off + 4].copy_from_slice(&ev.z.to_bits().to_le_bytes());
                 off += 4;
-                if is_fracture {
+                if has_amount {
                     let amt_i32 = ev.amount as i32;
                     self.out_buf[off..off + 4].copy_from_slice(&amt_i32.to_le_bytes());
                     off += 4;
                 }
-                if scoped_sniper {
+                if has_combo {
+                    self.out_buf[off..off + 4].copy_from_slice(&(ev.combo as i32).to_le_bytes());
+                    off += 4;
+                }
+                if has_weapon {
                     self.out_buf[off..off + 4].copy_from_slice(&(ev.weapon as i32).to_le_bytes());
                     off += 4;
+                }
+                if scoped_sniper {
                     self.out_buf[off..off + 4].copy_from_slice(&SNIPER_WIRE_HAND.to_le_bytes());
                     off += 4;
                     self.out_buf[off..off + 4].copy_from_slice(&1i32.to_le_bytes());
@@ -419,7 +444,7 @@ impl Sgf4Encoder {
             h[4..8].copy_from_slice(&next_seq.to_le_bytes());
             h[8..12].copy_from_slice(&base_seq.to_le_bytes());
             h[12..16].copy_from_slice(&state.time.to_bits().to_le_bytes());
-            h[16] = 1u8 | (if full_sync { 2 } else { 0 });
+            h[16] = u8::from(self.pvp_mode) | (if full_sync { 2 } else { 0 });
             h[17] = MAX_SEATS as u8;
             h[18] = active_count as u8;
             h[19] = updated_count;
@@ -455,13 +480,40 @@ impl Sgf4Encoder {
         max_bytes: usize,
         dst: &mut [u8],
     ) -> usize {
+        self.encode_quic_delta_aoi_for_observer_tracked(
+            state,
+            observer_seat,
+            baseline,
+            base_tick,
+            subtick_frac,
+            max_bytes,
+            None,
+            dst,
+        )
+    }
+
+    /// Stateful observer-scoped `QDL1` encoder that also writes the observer's exact
+    /// post-packet client pilot snapshot into `out_client_view`, guaranteeing bit-identical
+    /// server/client XOR baselines across AOI transitions, 20Hz/6Hz skips, and MTU caps.
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode_quic_delta_aoi_for_observer_tracked(
+        &mut self,
+        state: &RoomState,
+        observer_seat: usize,
+        baseline: Option<&[QuicPilotState; MAX_SEATS]>,
+        base_tick: u32,
+        subtick_frac: u8,
+        max_bytes: usize,
+        out_client_view: Option<&mut [QuicPilotState; MAX_SEATS]>,
+        dst: &mut [u8],
+    ) -> usize {
         if observer_seat >= MAX_SEATS {
             return 0;
         }
         let keyframe = baseline.is_none() || base_tick == 0 || self.obs_full_sync[observer_seat] != 0;
         self.obs_full_sync[observer_seat] = 0;
         let know_base = observer_seat * MAX_SEATS;
-        encode_quic_delta_aoi_with_state(
+        encode_quic_delta_aoi_with_state_tracked(
             state,
             observer_seat,
             baseline,
@@ -471,6 +523,7 @@ impl Sgf4Encoder {
             keyframe,
             &mut self.obs_known[know_base..know_base + MAX_SEATS],
             &mut self.obs_last_sent[know_base..know_base + MAX_SEATS],
+            out_client_view,
             dst,
         )
     }
@@ -732,6 +785,35 @@ pub fn encode_quic_delta_aoi_with_state(
     obs_last_sent: &mut [i32],
     dst: &mut [u8],
 ) -> usize {
+    encode_quic_delta_aoi_with_state_tracked(
+        state,
+        observer_seat,
+        baseline,
+        base_tick,
+        subtick_frac,
+        max_bytes,
+        keyframe,
+        obs_known,
+        obs_last_sent,
+        None,
+        dst,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn encode_quic_delta_aoi_with_state_tracked(
+    state: &RoomState,
+    observer_seat: usize,
+    baseline: Option<&[QuicPilotState; MAX_SEATS]>,
+    base_tick: u32,
+    subtick_frac: u8,
+    max_bytes: usize,
+    keyframe: bool,
+    obs_known: &mut [u8],
+    obs_last_sent: &mut [i32],
+    out_client_view: Option<&mut [QuicPilotState; MAX_SEATS]>,
+    dst: &mut [u8],
+) -> usize {
     let budget = dst.len().min(max_bytes);
     if budget < 36 || observer_seat >= MAX_SEATS {
         return 0;
@@ -747,12 +829,41 @@ pub fn encode_quic_delta_aoi_with_state(
     let mut selected = [false; MAX_SEATS];
     let mut used = 36usize;
 
-    // Pack candidates in canonical AOI priority order (self -> threats -> re-enter/near ->
-    // rotated near -> mid/outer-cone -> far). Unchanged seats (fmask == 0) still mark as
-    // active/fresh since the baseline already matches them.
+    // 1. Always reserve observer seat first if changed, then evict any disconnected or
+    //    outside-AOI seat that is still marked occupied (bit 9) in the client's acked
+    //    baseline (self-healing under UDP packet loss so zero ghost clones ever persist).
+    if !keyframe
+        && let Some(base_arr) = baseline
+    {
+        for seat in 0..MAX_SEATS {
+            if seat == observer_seat || obs_known[seat] == STATE_ACTIVE {
+                continue;
+            }
+            let base = base_arr[seat];
+            if (base.state_bits & (1 << 9)) == 0 {
+                continue;
+            }
+            let fmask = zero_base.field_xor_mask(base);
+            if fmask == 0 {
+                continue;
+            }
+            let need = pilot_delta_encoded_bytes(fmask);
+            if used + need > budget {
+                break;
+            }
+            currs[seat] = zero_base;
+            bases[seat] = base;
+            fmasks[seat] = fmask;
+            selected[seat] = true;
+            used += need;
+        }
+    }
+
+    // 2. Pack active candidates in canonical AOI priority order (self -> threats ->
+    //    re-enter/near -> rotated near -> mid/outer-cone -> far).
     for &raw_id in sel.emit_ids.iter().take(sel.emit_count) {
         let seat = raw_id as usize;
-        if state.occupied[seat] == 0 {
+        if state.occupied[seat] == 0 || selected[seat] {
             continue;
         }
         let curr = QuicPilotState::from_room(state, seat);
@@ -778,6 +889,21 @@ pub fn encode_quic_delta_aoi_with_state(
         commit_emitted(seat, state.tick, obs_known, obs_last_sent);
     }
 
+    if let Some(view) = out_client_view {
+        if keyframe {
+            view.fill(zero_base);
+        } else if let Some(base_arr) = baseline {
+            *view = *base_arr;
+        } else {
+            view.fill(zero_base);
+        }
+        for seat in 0..MAX_SEATS {
+            if selected[seat] {
+                view[seat] = currs[seat];
+            }
+        }
+    }
+
     // Emit selected seats in ascending seat order to match `seat_mask` decoding.
     let mut seat_mask = [0u8; 16];
     let mut off = 36usize;
@@ -791,6 +917,46 @@ pub fn encode_quic_delta_aoi_with_state(
         changed_pilots = changed_pilots.saturating_add(1);
     }
 
+    // Append AOI-filtered combat events (`18 B` base + optional `4 B` amount) within remaining MTU budget.
+    let mut emitted_events = 0u8;
+    for &ev_idx in &sel.event_indices[..sel.event_count] {
+        let ev = &state.events[ev_idx as usize];
+        let scoped_sniper = is_scoped_sniper_shot(ev);
+        let has_amount = ev.kind == EV_FRACTURE || ev.kind == crate::EV_HIT;
+        let need = 18 + if has_amount { 4 } else { 0 };
+        if off + need > budget || emitted_events == u8::MAX {
+            break;
+        }
+        let mut eflags = 0u8;
+        if has_amount {
+            eflags |= 1 << 0;
+        }
+        if scoped_sniper {
+            eflags |= 1 << 1;
+        }
+        if (ev.flags & 1) != 0 {
+            eflags |= 1 << 2; // crit
+        }
+        if (ev.flags & 2) != 0 {
+            eflags |= 1 << 3; // blocked
+        }
+        dst[off] = ev.kind;
+        dst[off + 1] = eflags;
+        dst[off + 2] = ev.id;
+        dst[off + 3] = ev.target as u8;
+        dst[off + 4] = ev.weapon;
+        dst[off + 5] = if scoped_sniper { SNIPER_WIRE_HAND as u8 } else { ev.combo };
+        dst[off + 6..off + 10].copy_from_slice(&ev.x.to_bits().to_le_bytes());
+        dst[off + 10..off + 14].copy_from_slice(&ev.y.to_bits().to_le_bytes());
+        dst[off + 14..off + 18].copy_from_slice(&ev.z.to_bits().to_le_bytes());
+        off += 18;
+        if has_amount {
+            dst[off..off + 4].copy_from_slice(&(ev.amount as i32).to_le_bytes());
+            off += 4;
+        }
+        emitted_events += 1;
+    }
+
     let flags = if keyframe { QUIC_DELTA_FLAG_KEYFRAME } else { 0 };
     dst[0..4].copy_from_slice(&QUIC_DELTA_MAGIC.to_le_bytes());
     dst[4..8].copy_from_slice(&state.tick.to_le_bytes());
@@ -799,7 +965,7 @@ pub fn encode_quic_delta_aoi_with_state(
     dst[16] = flags;
     dst[17] = subtick_frac;
     dst[18] = changed_pilots;
-    dst[19] = 0;
+    dst[19] = emitted_events;
     dst[20..36].copy_from_slice(&seat_mask);
     off
 }
@@ -1437,5 +1603,112 @@ mod tests {
         let sf = &enc2.out_buf[enc2.out_offsets[96] as usize..(enc2.out_offsets[96] + enc2.out_lens[96]) as usize];
         let (uf, _, _, _) = parse_sgf4_summary(sf);
         assert!(uf.contains(&95), "closest seat 95 (5u) must always beat farther low-ID seats 0..19 (90u)");
+    }
+
+    #[test]
+    fn qdl1_tracked_baseline_evicts_unscoped_ghost_under_packet_loss_and_packs_events() {
+        use crate::{EV_HIT, EV_SHOT, SimEvent};
+
+        let world = WorldAsset::empty();
+        let mut room = RoomState::new(&world, 777);
+        let mut enc = Sgf4Encoder::new();
+
+        // Seat 0 scoping along -Z at Seat 1 (700u away).
+        room.join_seat(0, 0, 0, 0);
+        room.x[0] = 0.0;
+        room.y[0] = 80.0;
+        room.z[0] = 350.0;
+        room.yaw[0] = 0.0;
+        room.weapon[0] = 5;
+        room.scoping[0] = 1;
+
+        room.join_seat(1, 1, 0, 0);
+        room.x[1] = 0.0;
+        room.y[1] = 80.0;
+        room.z[1] = -350.0;
+
+        let mut buf = [0u8; 1200];
+        let mut srv_tick1_view = [QuicPilotState::default(); MAX_SEATS];
+        let mut cli_tick1_view = [QuicPilotState::default(); MAX_SEATS];
+
+        // Tick 1 (keyframe): Seat 1 is in 900u sniper cone -> synced + scoped shot event packed!
+        room.tick = 1;
+        room.events.push(SimEvent {
+            kind: EV_SHOT,
+            id: 0,
+            target: 1,
+            weapon: 5,
+            flags: 4, // scoped
+            x: 0.0,
+            y: 81.6,
+            z: 350.0,
+            amount: 210.0,
+            combo: 0,
+        });
+        room.events.push(SimEvent {
+            kind: EV_HIT,
+            id: 0,
+            target: 1,
+            weapon: 5,
+            flags: 1, // crit
+            x: 0.0,
+            y: 81.6,
+            z: -350.0,
+            amount: 210.0,
+            combo: 0,
+        });
+        let n1 = enc.encode_quic_delta_aoi_for_observer_tracked(
+            &room,
+            0,
+            None,
+            0,
+            128,
+            QDL1_AOI_BUDGET_BYTES,
+            Some(&mut srv_tick1_view),
+            &mut buf,
+        );
+        let hdr1 = decode_quic_delta(&buf[..n1], None, &mut cli_tick1_view).unwrap();
+        assert_eq!(hdr1.event_count, 2, "both EV_SHOT and EV_HIT must pack inside QDL1");
+        assert_eq!(srv_tick1_view, cli_tick1_view);
+        assert_ne!(cli_tick1_view[1].state_bits & (1 << 9), 0, "Seat 1 active while scoped");
+
+        // Tick 2: Observer 0 unscopes, AND UDP datagram for tick 2 is LOST in transit!
+        room.events.clear();
+        room.scoping[0] = 0;
+        room.tick = 2;
+        let mut srv_tick2_dropped = [QuicPilotState::default(); MAX_SEATS];
+        let _n2_lost = enc.encode_quic_delta_aoi_for_observer_tracked(
+            &room,
+            0,
+            Some(&srv_tick1_view),
+            1,
+            0,
+            QDL1_AOI_BUDGET_BYTES,
+            Some(&mut srv_tick2_dropped),
+            &mut buf,
+        );
+
+        // Tick 3: Client still only acked tick 1 (`srv_tick1_view`), while `obs_known[1]` is already DISTANT!
+        // Server MUST still detect `(srv_tick1_view[1].state_bits & (1 << 9)) != 0` and re-emit zero_base eviction!
+        room.tick = 3;
+        let mut srv_tick3_view = [QuicPilotState::default(); MAX_SEATS];
+        let mut cli_tick3_view = [QuicPilotState::default(); MAX_SEATS];
+        let n3 = enc.encode_quic_delta_aoi_for_observer_tracked(
+            &room,
+            0,
+            Some(&srv_tick1_view),
+            1,
+            0,
+            QDL1_AOI_BUDGET_BYTES,
+            Some(&mut srv_tick3_view),
+            &mut buf,
+        );
+        decode_quic_delta(&buf[..n3], Some(&cli_tick1_view), &mut cli_tick3_view).unwrap();
+        assert_eq!(srv_tick3_view, cli_tick3_view);
+        assert_eq!(
+            cli_tick3_view[1],
+            QuicPilotState::default(),
+            "Seat 1 ghost clone must self-heal to vacant/distant even after tick 2 UDP loss"
+        );
     }
 }

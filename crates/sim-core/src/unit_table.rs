@@ -284,3 +284,32 @@ impl UnitTable {
         &self.units[0]
     }
 }
+
+impl UnitDef {
+    /// Map a canonical JS arsenal ID (`1..=10`) or direct slot (`1..=3`) to the `1..=3`
+    /// bank slot index on this unit, preferring the pilot's active form (`0` or `1`).
+    #[inline]
+    pub fn resolve_slot_for_arsenal(&self, current_form: u8, raw_weapon: u8) -> u8 {
+        if raw_weapon == 0 {
+            return 1;
+        }
+        let f_base = ((current_form & 1) as usize) * 3;
+        for s in 0..3 {
+            if self.banks[f_base + s].arsenal_idx == raw_weapon && self.banks[f_base + s].arsenal_idx != 0 {
+                return (s + 1) as u8;
+            }
+        }
+        for (bi, bank) in self.banks.iter().enumerate() {
+            if bank.arsenal_idx == raw_weapon && bank.arsenal_idx != 0 {
+                return ((bi % 3) + 1) as u8;
+            }
+        }
+        match raw_weapon {
+            1..=3 => raw_weapon,
+            8..=10 => 1,
+            5 | 7 => 2,
+            6 => 3,
+            _ => 1,
+        }
+    }
+}

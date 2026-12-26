@@ -127,8 +127,75 @@ pub struct PilotInput {
     pub pitch: f32,
     pub buttons: u16, // bit0:fire, bit1:dash, bit2:guard, bit3:form, bit4:ult, bit5:scope
     pub weapon_slot: u8,
-    pub alt_mask: u8,
+    pub alt_mask: u8, // bit0:jump(+Y), bit1:dive(-Y), bit2:skill, bit3:twin_salvo
     pub subtick_frac: u8, // 0..=255 intra-tick offset (now - lastTickStart) / 16.6667ms
+}
+
+// Canonical JS command bit positions (`arena/network-binary.mjs` / `arena/network-wire.mjs`).
+pub const JS_CMD_FIRE: u32 = 1 << 0;
+pub const JS_CMD_LOCK_SCOPE: u32 = 1 << 1;
+pub const JS_CMD_JUMP: u32 = 1 << 2;
+pub const JS_CMD_BOOST: u32 = 1 << 3;
+pub const JS_CMD_DIVE: u32 = 1 << 4;
+pub const JS_CMD_GUARD_MASK: u32 = 3 << 6;
+pub const JS_CMD_CAST_ULT: u32 = 1 << 11;
+pub const JS_CMD_CAST_SKILL: u32 = 1 << 12;
+pub const JS_CMD_MOBILITY_FORM: u32 = 1 << 13;
+pub const JS_CMD_TWIN_SALVO: u32 = 1 << 16;
+
+// Canonical Rust `PilotInput.buttons` bit positions.
+pub const BTN_FIRE: u16 = 1 << 0;
+pub const BTN_DASH: u16 = 1 << 1;
+pub const BTN_GUARD: u16 = 1 << 2;
+pub const BTN_FORM_TOGGLE: u16 = 1 << 3;
+pub const BTN_ULT: u16 = 1 << 4;
+pub const BTN_SCOPE: u16 = 1 << 5;
+
+/// Translate canonical JS wire command bits (`0xb3`/`0xb4`/`0xb5(0x80)`/JSON 7-tuple)
+/// and arsenal weapon ID (`1..=10`) into Rust `(buttons_no_form_edge, weapon_slot, alt_mask, desired_form)`.
+/// Note: JS `JS_CMD_MOBILITY_FORM` (`bit 13`) is a persistent state bit (`0` or `1`), whereas
+/// Rust `BTN_FORM_TOGGLE` (`bit 3`) is a 1-tick toggle pulse; stateful hosts compare `desired_form`
+/// against `room.form[seat]` per tick so mode-shifts never oscillate when idle.
+#[inline]
+pub fn translate_js_command_bits(
+    js_bits: u32,
+    raw_weapon: u8,
+    current_form: u8,
+    udef: &unit_table::UnitDef,
+) -> (u16, u8, u8, u8) {
+    let mut buttons = 0u16;
+    if (js_bits & JS_CMD_FIRE) != 0 {
+        buttons |= BTN_FIRE;
+    }
+    if (js_bits & JS_CMD_BOOST) != 0 {
+        buttons |= BTN_DASH;
+    }
+    if (js_bits & JS_CMD_GUARD_MASK) != 0 {
+        buttons |= BTN_GUARD;
+    }
+    if (js_bits & JS_CMD_CAST_ULT) != 0 {
+        buttons |= BTN_ULT;
+    }
+    if (js_bits & JS_CMD_LOCK_SCOPE) != 0 {
+        buttons |= BTN_SCOPE;
+    }
+    let mut alt_mask = 0u8;
+    if (js_bits & JS_CMD_JUMP) != 0 {
+        alt_mask |= 1 << 0;
+    }
+    if (js_bits & JS_CMD_DIVE) != 0 {
+        alt_mask |= 1 << 1;
+    }
+    if (js_bits & JS_CMD_CAST_SKILL) != 0 {
+        alt_mask |= 1 << 2;
+    }
+    if (js_bits & JS_CMD_TWIN_SALVO) != 0 {
+        alt_mask |= 1 << 3;
+    }
+    let desired_form = u8::from((js_bits & JS_CMD_MOBILITY_FORM) != 0);
+    let effective_form = if udef.form_count > 1 { desired_form } else { current_form & 1 };
+    let weapon_slot = udef.resolve_slot_for_arsenal(effective_form, raw_weapon);
+    (buttons, weapon_slot, alt_mask, desired_form)
 }
 
 pub struct RoomState {
@@ -997,6 +1064,14 @@ impl RoomState {
             if (inp.buttons & 8) != 0 {
                 self.form[i] = if udef.form_count > 1 { self.form[i] ^ 1 } else { 0 };
             }
+            if inp.weapon_slot >= 1 {
+                let slot_idx = ((inp.weapon_slot - 1) as usize).min(2);
+                let bank_idx = (self.form[i] as usize) * 3 + slot_idx;
+                let aidx = udef.banks[bank_idx].arsenal_idx;
+                if aidx != 0 && !self.is_weapon_bank_locked(i, self.form[i], slot_idx, udef.banks[bank_idx].behavior) {
+                    self.weapon[i] = aidx;
+                }
+            }
             let scope_now = (inp.buttons & 32) != 0;
             if scope_now {
                 self.last_scoped_at[i] = self.time;
@@ -1023,7 +1098,8 @@ impl RoomState {
                 let speed = (if dash { 44.0 } else { 22.0 }) * mod_mult;
                 let tvx = (inp.mx * cy + inp.mz * sy) * speed;
                 let tvz = (inp.mx * sy - inp.mz * cy) * speed;
-                let tvy = sp * 10.0;
+                let vert = ((inp.alt_mask & 1) as f32) - (((inp.alt_mask >> 1) & 1) as f32);
+                let tvy = sp * 10.0 + vert * 18.0;
                 self.vx[i] += (tvx - self.vx[i]) * 0.18;
                 self.vy[i] += (tvy - self.vy[i]) * 0.18;
                 self.vz[i] += (tvz - self.vz[i]) * 0.18;
