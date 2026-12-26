@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { computeHangarCameraPose } from './hangar-camera.mjs'
 import { boxes } from './cover-layout.mjs'
 
@@ -96,4 +97,29 @@ test('Hangar showcase framing centers Gundam on desktop/portrait and offsets cle
   const shortLand = computeHangarCameraPose({ width: 874, height: 348 })
   assert.equal(shortLand.shortLandscape, true)
   assert.ok(shortLand.viewOffset.x < 0, 'Short landscape shifts Gundam right of left-docked controls')
+})
+
+test('CSS never overrides HTML [hidden] with display !important on Hangar or gameplay-toggled containers', () => {
+  const responsiveCss = fs.readFileSync(new URL('./responsive.css', import.meta.url), 'utf8')
+  const playCss = fs.readFileSync(new URL('./play.css', import.meta.url), 'utf8')
+
+  // Must guarantee HTML [hidden] wins over Hangar / mode-card layout rules
+  assert.match(responsiveCss, /#hangar\[hidden\][^{]*\{[^}]*display\s*:\s*none\s*!important/i)
+  assert.match(playCss, /\[hidden\][^{]*\{[^}]*display\s*:\s*none\s*!important/i)
+
+  const protectedIds = ['#hangar', '#loading', '#results', '#installPill', '#inviteBanner', '#reloadPlay', '#qaBadge', '#matchHint', '.mode-card-v2']
+  for (const [name, css] of [['responsive.css', responsiveCss], ['play.css', playCss]]) {
+    const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '')
+    const ruleRe = /([^{}@]+)\{([^{}]+)\}/g
+    for (const m of stripped.matchAll(ruleRe)) {
+      const sel = m[1].trim()
+      const decl = m[2]
+      if (!/display\s*:\s*(?!none\b)[a-z-]+\s*!important/i.test(decl)) continue
+      for (const token of protectedIds) {
+        if (sel.includes(token) && !sel.includes(':not([hidden])')) {
+          assert.fail(`${name}: selector "${sel}" sets non-none display !important without :not([hidden]), which breaks HTML [hidden]`)
+        }
+      }
+    }
+  }
 })

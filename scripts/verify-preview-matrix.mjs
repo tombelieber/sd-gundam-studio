@@ -673,6 +673,10 @@ const COLLECT_DYNAMIC_HUD_EXPR = `(() => {
   const lookHitEl = document.elementFromPoint(lookProbeX, lookProbeY);
   const lookHitId = lookHitEl ? (lookHitEl.id || lookHitEl.className || lookHitEl.tagName) : 'null';
 
+  const hangarEl = document.getElementById('hangar');
+  const hangarCs = hangarEl ? getComputedStyle(hangarEl) : null;
+  const hangarRect = hangarEl ? hangarEl.getBoundingClientRect() : null;
+  const hangarVisible = Boolean(hangarEl && hangarCs && hangarCs.display !== 'none' && hangarRect && hangarRect.width > 1 && hangarRect.height > 1);
   return {
     viewport: [w, h],
     isTouch,
@@ -685,6 +689,9 @@ const COLLECT_DYNAMIC_HUD_EXPR = `(() => {
     flightWarning: flightWarningBox,
     bearing: bearingBox,
     lookHitId,
+    hangarHiddenAttr: Boolean(hangarEl?.hidden),
+    hangarDisplay: hangarCs?.display || '',
+    hangarVisible,
   };
 })()`
 
@@ -875,9 +882,11 @@ async function main() {
           lookHitId: raw.lookHitId,
           overflows: evaluated.overflows,
           overlaps: evaluated.overlaps,
+          hangarVisible: raw.hangarVisible,
           shot,
         }
         summary.viewports.push(record)
+        if (raw.hangarVisible) failures.push(`${vp.name}: #hangar remained visible during active gameplay (hidden=${raw.hangarHiddenAttr}, display=${raw.hangarDisplay})`)
         if (raw.scrollOverflowX > 0) failures.push(`${vp.name}: horizontal scroll overflow ${raw.scrollOverflowX}px`)
         if (!raw.noticeVisible) failures.push(`${vp.name}: live #notice toast not visible during audit`)
         if (prep?.posed && (!raw.flightWarning || !raw.bearing)) {
@@ -1144,8 +1153,10 @@ async function main() {
           chatClearsCenter: evaluated.chatClearsCenter,
           overflows: evaluated.overflows,
           overlaps: evaluated.overlaps,
+          hangarVisible: raw.hangarVisible,
           shot,
         })
+        if (raw.hangarVisible) failures.push(`${vp.name}: #hangar remained visible during active gameplay (hidden=${raw.hangarHiddenAttr}, display=${raw.hangarDisplay})`)
         if (raw.scrollOverflowX > 0) failures.push(`${vp.name}: horizontal scroll overflow ${raw.scrollOverflowX}px`)
         if (!raw.noticeVisible) failures.push(`${vp.name}: live #notice toast not visible during audit`)
         if (prep?.posed && (!raw.flightWarning || !raw.bearing)) {

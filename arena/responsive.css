@@ -228,8 +228,8 @@ footer{gap:8px}
 /* =========================================================================
    SPATIAL DOCK HANGAR (ZERO-FEATURE-CUT) + 8-MODE VISUAL DISCOVERY
    ========================================================================= */
-#hangar{
-  display:flex!important;flex-direction:column!important;justify-content:flex-end!important;align-items:center!important;
+#hangar:not([hidden]){
+  display:flex;flex-direction:column;justify-content:flex-end;align-items:center;
   padding:calc(62px + env(safe-area-inset-top)) 16px calc(44px + env(safe-area-inset-bottom))!important;
   font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','PingFang HK',system-ui,sans-serif;
 }
@@ -273,17 +273,17 @@ header::after{display:none!important}
   pointer-events:none;z-index:3;
 }
 
-#callsign{
+#callsign:not([hidden]){
   position:static!important;transform:none!important;order:0!important;
   background:none!important;clip-path:none!important;padding:0!important;margin:0!important;
   width:100%!important;max-width:100%!important;
-  display:flex!important;flex-direction:column!important;align-items:center!important;text-align:center!important;
+  display:flex;flex-direction:column;align-items:center;text-align:center;
   text-shadow:0 2px 18px rgba(0,0,0,.85);pointer-events:none;
 }
 .callsign-meta{display:inline-flex;align-items:center;gap:10px}
 .serial{font:650 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace!important;letter-spacing:.22em!important;color:rgba(255,255,255,.86)!important;text-shadow:0 1px 10px rgba(0,0,0,.95)}
-#drag{
-  display:inline-flex!important;align-items:center;gap:4px;margin:0!important;padding:2px 8px!important;
+#drag:not([hidden]){
+  display:inline-flex;align-items:center;gap:4px;margin:0!important;padding:2px 8px!important;
   border-radius:999px;background:rgba(10,16,26,.45);border:1px solid rgba(255,255,255,.14);
   font:550 10.5px/1.1 -apple-system,BlinkMacSystemFont,'PingFang HK',sans-serif!important;
   color:rgba(232,242,252,.78)!important;letter-spacing:.02em!important;text-transform:none!important;
@@ -293,19 +293,19 @@ header::after{display:none!important}
   letter-spacing:-.025em!important;color:#fff!important;margin-top:4px!important;text-transform:none!important;
 }
 
-#launch{
+#launch:not([hidden]){
   position:static!important;transform:none!important;order:0!important;
   width:100%!important;max-width:100%!important;margin:0!important;
   padding:10px 12px 9px!important;border-radius:24px!important;
   background:rgba(10,16,26,.66)!important;border:1px solid rgba(255,255,255,.16)!important;
   -webkit-backdrop-filter:blur(28px) saturate(165%)!important;backdrop-filter:blur(28px) saturate(165%)!important;
   box-shadow:0 24px 64px rgba(0,0,0,.52),inset 0 1px 0 rgba(255,255,255,.18)!important;
-  display:flex!important;flex-direction:column!important;gap:7px!important;pointer-events:auto;
+  display:flex;flex-direction:column;gap:7px;pointer-events:auto;
 }
 
 /* Row 1: 4 Mobile Suits */
-#units{
-  display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:3px!important;
+#units:not([hidden]){
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;
   margin:0!important;padding:3px!important;border-radius:14px!important;background:rgba(255,255,255,.06)!important;
 }
 #units button{
@@ -322,8 +322,8 @@ header::after{display:none!important}
   display:flex;align-items:center;gap:8px;min-width:0;
   padding:4px 6px;border-radius:12px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08);
 }
-#roles{
-  display:inline-grid!important;grid-template-columns:repeat(3,auto)!important;gap:2px!important;
+#roles:not([hidden]){
+  display:inline-grid;grid-template-columns:repeat(3,auto);gap:2px;
   flex:none;margin:0!important;padding:2px!important;border-radius:9px!important;background:rgba(0,0,0,.22)!important;
 }
 #roles button{
@@ -336,8 +336,8 @@ header::after{display:none!important}
 #roles button::before,#roles button::after{display:none!important;content:none!important}
 #roles button svg{width:12px!important;height:12px!important;flex:none;opacity:.8}
 #roles button[aria-pressed="true"]{background:rgba(255,255,255,.17)!important;color:#fff!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.22)!important}
-#kit{
-  display:flex!important;align-items:center!important;gap:6px!important;flex:1 1 auto;min-width:0!important;
+#kit:not([hidden]){
+  display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0!important;
   min-height:0!important;margin:0!important;padding:0 4px!important;background:none!important;border:0!important;
   font:550 11px/1.2 -apple-system,BlinkMacSystemFont,'PingFang HK',sans-serif!important;
   color:rgba(226,236,248,.78)!important;overflow:hidden;
@@ -353,9 +353,9 @@ header::after{display:none!important}
 }
 
 /* Row 3: 8-Mode Discovery Tile + High-Contrast Play CTA */
-#match{display:grid!important;grid-template-columns:minmax(0,1fr) 134px!important;gap:8px!important;container-type:normal!important}
-#rules{
-  display:flex!important;flex-direction:column!important;align-items:flex-start!important;justify-content:center!important;
+#match:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) 134px;gap:8px;container-type:normal!important}
+#rules:not([hidden]){
+  display:flex;flex-direction:column;align-items:flex-start;justify-content:center;
   gap:2px!important;min-width:0!important;min-height:58px!important;padding:7px 12px!important;border-radius:16px!important;
   background:rgba(255,255,255,.08)!important;border:1px solid rgba(255,255,255,.14)!important;
   box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
@@ -384,11 +384,11 @@ header::after{display:none!important}
 #quick svg{width:13px!important;height:13px!important;margin-left:0!important;color:#0a101a!important}
 
 /* Row 4: Live Room Lobby Strip */
-#openLobby.lobby-strip{
+#openLobby.lobby-strip:not([hidden]){
   margin:0!important;padding:6px 12px!important;min-height:36px!important;border-radius:12px!important;
   background:rgba(255,255,255,.06)!important;border:1px solid rgba(255,255,255,.11)!important;
   box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
-  display:flex!important;align-items:center!important;justify-content:space-between!important;gap:8px!important;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
 }
 #openLobby.lobby-strip:hover:not(:disabled){background:rgba(255,255,255,.12)!important;border-color:rgba(255,255,255,.26)!important}
 #openLobby .lobby-strip-title{font:700 12px/1 -apple-system,BlinkMacSystemFont,'PingFang HK',sans-serif!important;color:#fff!important}
@@ -402,8 +402,8 @@ header::after{display:none!important}
 #openLobby .lobby-strip-cue{font:700 11.5px/1 -apple-system,BlinkMacSystemFont,'PingFang HK',sans-serif!important;color:#93ecff!important;white-space:nowrap;flex:none}
 
 /* Row 5: Quiet Shortcuts Row */
-#links.dock-links{
-  display:flex!important;align-items:center!important;justify-content:space-between!important;gap:4px!important;
+#links.dock-links:not([hidden]){
+  display:flex;align-items:center;justify-content:space-between;gap:4px;
   margin:0!important;padding-top:5px!important;border-top:1px solid rgba(255,255,255,.09);
 }
 #links.dock-links button{
@@ -506,10 +506,10 @@ footer{
   #unit{font-size:24px!important}
   #launch{padding:9px 10px 8px!important;border-radius:22px!important;gap:6px!important}
   .dock-role-row{flex-direction:column;align-items:stretch;gap:4px;padding:4px 5px}
-  #roles{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;width:100%}
+  #roles:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}
   #roles button{justify-content:center;padding:0 4px!important}
   #kit{justify-content:center;padding:0 2px!important}
-  #match{grid-template-columns:minmax(0,1fr) 106px!important;gap:7px!important}
+  #match:not([hidden]){grid-template-columns:minmax(0,1fr) 106px;gap:7px}
   #rules{min-height:54px!important;padding:6px 10px!important}
   #rules #modeName{font-size:13.5px!important}
   .mode-tile-diff{font-size:10px!important}
@@ -536,7 +536,7 @@ footer{
   #launch{padding:8px 8px 7px!important;gap:5px!important}
   #units button{min-height:30px!important}
   #units .unit-name{font-size:8.5px!important}
-  #match{grid-template-columns:minmax(0,1fr) 92px!important;gap:6px!important}
+  #match:not([hidden]){grid-template-columns:minmax(0,1fr) 92px;gap:6px}
   #quick{font-size:13.5px!important;padding:0 8px!important}
   #openLobby .lobby-strip-pill{display:none!important}
   #links.dock-links button{font-size:10px!important;padding:2px 2px!important}
@@ -547,17 +547,20 @@ footer{
   .footer-legal>span[aria-hidden]{display:none!important}
 }
 @media(min-aspect-ratio:94/100) and (max-height:520px){
-  #hangar{align-items:flex-start!important;justify-content:center!important;padding:calc(44px + env(safe-area-inset-top)) 14px calc(32px + env(safe-area-inset-bottom))!important}
+  #hangar:not([hidden]){align-items:flex-start;justify-content:center;padding:calc(44px + env(safe-area-inset-top)) 14px calc(32px + env(safe-area-inset-bottom))!important}
   .hangar-stage{width:min(440px,48vw)!important;align-items:flex-start!important;gap:4px!important}
-  #callsign{align-items:flex-start!important;text-align:left!important}
+  #callsign:not([hidden]){align-items:flex-start;text-align:left}
   #unit{font-size:20px!important}
   #drag,#kit,#installPill{display:none!important}
-  #launch{padding:7px 9px!important;gap:5px!important}
-  #match{grid-template-columns:minmax(0,1fr) 96px!important}
+  #launch:not([hidden]){padding:7px 9px!important;gap:5px!important}
+  #match:not([hidden]){grid-template-columns:minmax(0,1fr) 96px}
   #rules,#quick{min-height:44px!important}
-  #openLobby.lobby-strip{min-height:28px!important;padding:4px 8px!important}
+  #openLobby.lobby-strip:not([hidden]){min-height:28px!important;padding:4px 8px!important}
   #links.dock-links button{min-height:24px!important;font-size:10.5px!important}
 }
+
+/* Guarantee HTML [hidden] always wins over any Hangar / mode-card layout rule */
+#hangar[hidden],#hangar [hidden],.mode-card-v2[hidden],[hidden]{display:none!important}
 
 /* Zero GPU backdrop-filter overhead during active combat and reduced-transparency accessibility */
 @media(prefers-reduced-transparency:reduce){
