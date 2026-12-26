@@ -1,10 +1,5 @@
 export const matchLimits = Object.freeze({x:560,y:155,z:440})
 export const freeLimits = Object.freeze({...matchLimits,x:710,south:510})
-// Full 15 x 12 km Hong Kong Metro (Stonecutters Bridge -> Full Kai Tak -> Kwun Tong -> Aberdeen).
-export const metroLimits = Object.freeze({
-  x:1500,y:220,z:1200,
-  west:-1500,east:1500,north:-1200,south:1200
-})
 
 // The summit may be crossed from either side. The outer 224 units of
 // each approach join the former limit with zero slope and curvature.

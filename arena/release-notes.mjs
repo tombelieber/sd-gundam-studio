@@ -26,8 +26,8 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-26-pwa-webgpu-120hz-guide-v144',
-    version: 'v1.44',
+    id: '2026-12-26-classic-hk-skyline-restored-v145',
+    version: 'v1.45',
     date: '2026-12-26',
     category: 'performance',
     featured: true,
@@ -39,6 +39,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Classic Hong Kong Skyline Restored — Crisp Architecture, Zero Map Artifacts & Locked 120 FPS',
+      'zh-HK': '還原原版高精細香港地圖 — 完整清晰天際線、零破圖與穩定 120 FPS 流暢度',
+      'zh-TW': '還原原版高精細香港地圖 — 完整清晰天際線、零破圖與穩定 120 FPS 流暢度',
+      'zh-CN': '还原原版高精细香港地图 — 完整清晰天际线、零破图与稳定 120 FPS 流畅度',
+      ja: 'オリジナル高精細香港マップ復元 — 鮮明な建築群・描画乱れゼロ・安定120 FPS',
+      ko: '오리지널 고선명 홍콩 스카이라인 복원 — 선명한 건축물·지형 오류 제거·안정적 120 FPS',
+      th: 'คืนค่าแผนที่ฮ่องกงต้นฉบับคมชัด — อาคารครบสมบูรณ์ ไร้ภาพเพี้ยน พร้อมเฟรมเรต 120 FPS นิ่งสนิท'
+    },
+    summary: {
+      en: 'Rolled back the experimental outer-city streaming overlay and restored the handcrafted, high-contrast Hong Kong city across all Free Flight and Online PvP rooms. Eliminates floating building frames, hollow skyline gaps, low-resolution photogrammetry artifacts, and texture-thrashing frame drops while preserving the Hangar fullscreen app install guide, mobile WebGL2 stability fixes, and real-facade tower collapse physics.',
+      'zh-HK': '全面移除實驗性外圍地圖疊層，於所有自由飛行及線上混戰房間還原原版手工高對比香港實景地圖。徹底消除浮空樓框、灣仔銅鑼灣空洞、低清糊塊與爆顯存掉幀問題，同時完整保留機庫全螢幕 App 安裝入口、手機 WebGL2 穩定修復與多跨距大廈真實倒塌物理。',
+      'zh-TW': '全面移除實驗性外圍地圖疊層，於所有自由飛行及線上混戰房間還原原版手工高對比香港實景地圖。徹底消除浮空樓框、灣仔銅鑼灣空洞、低解析模糊塊與顯存掉幀問題，同時完整保留機庫全螢幕 App 安裝入口、手機 WebGL2 穩定修復與多跨距大廈真實倒塌物理。',
+      'zh-CN': '全面移除实验性外围地图叠层，在所有自由飞行及线上混战房间还原原版手工高对比香港实景地图。彻底消除浮空楼框、湾仔铜锣湾空洞、低清模糊块与显存掉帧问题，同时完整保留机库全屏 App 安装入口、手机 WebGL2 稳定修复与多跨距大厦真实倒塌物理。',
+      ja: '実験的な外周ストリーミング重ね合わせを撤廃し、フリーフライトおよびオンライン対戦の全ルームでオリジナルの高精細香港マップを復元しました。浮遊フレーム、街並みの欠損、低解像度メッシュの乱れやフレーム低下を一掃しつつ、ハンガーの全画面アプリ導入ガイド・モバイルWebGL2安定化・実ファサード倒壊物理はそのまま維持しています。',
+      ko: '실험적 외곽 스트리밍 오버레이를 제거하고 모든 자유 비행 및 온라인 PvP 방에 오리지널 고선명 홍콩 시티를 복원했습니다. 공중에 뜨는 건물 프레임, 도심 공백, 저해상도 뭉개짐 및 프레임 드롭을 완전히 해소하면서 격납고 전체 화면 앱 설치 가이드, 모바일 WebGL2 안정화 패치, 실물 외벽 붕괴 물리는 그대로 유지합니다.',
+      th: 'นำระบบซ้อนทับแผนที่ภายนอกรุ่นทดลองออกและคืนค่าเมืองฮ่องกงต้นฉบับความคมชัดสูงในทุกห้องบินอิสระและ PvP ออนไลน์ กำจัดโครงอาคารลอย ช่องโหว่กลางเมือง อาคารเบลอ และเฟรมตกอย่างสิ้นเชิง โดยยังคงคู่มือติดตั้งแอปเต็มจอ การแก้ไขเสถียรภาพ WebGL2 มือถือ และฟิสิกส์อาคารถล่มไว้ครบถ้วน'
+    },
+    highlights: {
+      en: [
+        'Full Crisp Hong Kong Restored: every district from Central, Admiralty, Wan Chai and Causeway Bay to Tsim Sha Tsui and Victoria Peak renders with sharp architectural facades and zero missing blocks or floating frames.',
+        'Locked High Frame Pacing: removed heavy background tile streaming and VRAM churn so Online PvP and Free Flight stay locked at smooth 60–120 FPS with lower memory usage.',
+        'All Core Updates Preserved: keeps the Hangar fullscreen WebGPU/120Hz install guide, real-facade multi-bay tower collapse, low-latency movement smoothing, and mobile WebGL2 crash protection intact.'
+      ],
+      'zh-HK': [
+        '完整還原清脆香港天際線：由中環、金鐘、灣仔、銅鑼灣至尖沙咀與太平山頂回復銳利建築外牆，零浮空窗框與空心黑洞。',
+        '鎖定高幀率零爆倉：徹底移除後台重負荷貼圖串流與顯存震盪，線上 PvP 混戰與自由飛行回復 60–120 FPS 絲滑流暢。',
+        '保留全部核心功能與穩定修復：完整保留機庫全螢幕 App／120Hz 安裝指引、多跨距原外牆倒塌物理、絲滑低延遲移動同步及 iOS／Android WebGL2 防閃退修正。'
+      ],
+      'zh-TW': [
+        '完整還原銳利香港天際線：從中環、金鐘、灣仔、銅鑼灣到尖沙咀與太平山頂恢復清晰建築外牆，零浮空窗框與空心破洞。',
+        '鎖定高幀率零卡頓：徹底移除背景高負載貼圖串流與顯存震盪，線上 PvP 混戰與自由飛行恢復 60–120 FPS 穩定流暢。',
+        '保留全部核心功能與穩定修復：完整保留機庫全螢幕 App／120Hz 安裝指引、多跨距原外牆倒塌物理、流暢低延遲移動同步及 iOS／Android WebGL2 防閃退修正。'
+      ],
+      'zh-CN': [
+        '完整还原锐利香港天际线：从中环、金钟、湾仔、铜锣湾到尖沙咀与太平山顶恢复清晰建筑外墙，零浮空窗框与空心破洞。',
+        '锁定高帧率零卡顿：彻底移除后台高负载贴图串流与显存震荡，线上 PvP 混战与自由飞行恢复 60–120 FPS 稳定流畅。',
+        '保留全部核心功能与稳定修复：完整保留机库全屏 App／120Hz 安装指引、多跨距原外墙倒塌物理、流畅低延迟移动同步及 iOS／Android WebGL2 防闪退修正。'
+      ],
+      ja: [
+        '高精細香港スカイラインを完全復元：セントラル・湾仔・銅鑼湾・尖沙咀からビクトリアピークまで鮮明な建築ファサードに戻り、浮遊フレームや空白を解消。',
+        '安定した高フレームレート：重いバックグラウンドタイル配信とVRAM圧迫を撤去し、オンライン対戦・フリーフライト共に60〜120 FPSの滑らかさを回復。',
+        '主要機能＆安定性修正を維持：ハンガーの全画面アプリ・120Hz導入ガイド、実ファサードの多スパン倒壊、低遅延移動同期、モバイルWebGL2クラッシュ対策をすべて保持。'
+      ],
+      ko: [
+        '오리지널 고선명 홍콩 스카이라인 완전 복원: 센트럴·완차이·코즈웨이베이·침사추이·빅토리아 피크까지 선명한 외벽으로 복구해 공중 프레임과 도심 공백을 제거했습니다.',
+        '안정적 고프레임 회복: 무거운 백그라운드 타일 스트리밍과 VRAM 소진을 제거해 온라인 PvP와 자유 비행 모두 부드러운 60–120 FPS를 유지합니다.',
+        '핵심 기능·안정화 패치 유지: 격납고 전체 화면 앱/120Hz 가이드, 실물 외벽 붕괴 물리, 저지연 이동 보정, 모바일 WebGL2 크래시 보호 기능을 그대로 유지합니다.'
+      ],
+      th: [
+        'คืนค่าเส้นขอบฟ้าฮ่องกงคมชัดเต็มรูปแบบ: ตั้งแต่เซ็นทรัล หว่านไจ๋ คอสเวย์เบย์ จิมซาจุ่ย ถึงวิกตอเรียพีค กลับมาคมชัดไร้โครงลอยและช่องโหว่',
+        'เฟรมเรตสูงนิ่งสนิท: ตัดการสตรีมพื้นผิวพื้นหลังที่กินหน่วยความจำสูง ทำให้โหมด PvP ออนไลน์และบินอิสระลื่นไหลที่ 60–120 FPS',
+        'คงฟีเจอร์หลักและการแก้ไขครบทุกจุด: รักษาคู่มือติดตั้งแอปเต็มจอ/120Hz ฟิสิกส์อาคารถล่มสมจริง การเคลื่อนไหวหน่วงต่ำ และระบบป้องกันแครช WebGL2 บนมือถือไว้ทั้งหมด'
+      ]
+    },
+    tip: {
+      en: { keys: ['V', 'SHIFT'], text: 'Jump straight into Online PvP or Free Flight — crisp buildings and smooth 120 FPS flight across Victoria Harbour are back!' },
+      'zh-HK': { keys: ['V', 'SHIFT'], text: '即刻入線上混戰或自由飛行——維港兩岸銳利建築同 120 FPS 絲滑手感返晒嚟！' },
+      'zh-TW': { keys: ['V', 'SHIFT'], text: '立刻進入線上混戰或自由飛行——維港兩岸清晰建築與 120 FPS 流暢手感全面回歸！' },
+      'zh-CN': { keys: ['V', 'SHIFT'], text: '立即进入线上混战或自由飞行——维港两岸清晰建筑与 120 FPS 流畅手感全面回归！' },
+      ja: { keys: ['V', 'SHIFT'], text: 'オンライン対戦やフリーフライトへ飛び込もう——ビクトリアハーバーの鮮明な街並みと滑らかな120 FPS飛行が復活！' },
+      ko: { keys: ['V', 'SHIFT'], text: '온라인 PvP나 자유 비행에 바로 출격하세요 — 빅토리아 하버의 선명한 도심과 부드러운 120 FPS 비행이 돌아왔습니다!' },
+      th: { keys: ['V', 'SHIFT'], text: 'เข้าสู่โหมด PvP ออนไลน์หรือบินอิสระได้ทันที — อาคารคมชัดและเฟรมเรต 120 FPS เหนืออ่าววิกตอเรียกลับมาแล้ว!' }
+    }
+  },
+  {
+    id: '2026-12-26-pwa-webgpu-120hz-guide-v144',
+    version: 'v1.44',
+    date: '2026-12-26',
+    category: 'performance',
+    featured: false,
+    badge: {
+      en: 'APP & 120HZ',
+      'zh-HK': 'App · 120Hz',
+      'zh-TW': 'App · 120Hz',
+      'zh-CN': 'App · 120Hz',
+      ja: 'アプリ・120Hz',
+      ko: '앱 · 120Hz',
+      th: 'แอป · 120Hz'
     },
     title: {
       en: 'One-Tap Fullscreen App Install, WebGPU Upgrade Path & Visual iPhone 120Hz Guide',

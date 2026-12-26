@@ -321,7 +321,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   onStage?.('renderer')
   const scene=new T.Scene()
   const [initialWidth,initialHeight]=safeSize()
-  const camera=new T.PerspectiveCamera(54,initialWidth/initialHeight,.14,4800)
+  const camera=new T.PerspectiveCamera(54,initialWidth/initialHeight,.14,3500)
   const coarseMobile=isCoarsePointer()
   const lowGpu=!!options?.lowGpu
   const qualityCap=Number.isFinite(options?.qualityCap)?Math.max(0,Math.min(2,Math.round(options.qualityCap))):2
@@ -851,29 +851,6 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     spray.update(clock,dt,camera,weather,state,me,events)
     ocean.impacts?.(events)
     if(demolition.splashes.length)ocean.impacts?.(demolition.splashes)
-    if(hk3dStreamer||livingCity||(!menu&&(state?.flight||state?.shared||state?.arenaId==='kaitak'))){
-      const showHk3d=!menu&&Boolean(state?.flight||state?.shared||state?.arenaId==='kaitak')
-      if(showHk3d){
-        ensureWorldV2()
-        if(hk3dReady){
-          hk3dStreamer?.update(camera.position.x,camera.position.y,camera.position.z,weather,clock,{
-            screenHeight:height||900,
-            fovDeg:camera.fov||54,
-            fogColor:scene.fog?.color||null
-          })
-          syncOuterProceduralMask(true)
-          livingCity?.update(camera.position.x,camera.position.z,dt,weather,clock)
-          if(demolition.impulses.length&&livingCity){
-            const imp=demolition.impulses[0]
-            if(imp&&Number.isFinite(imp.x))livingCity.triggerHazard(imp.x,imp.z,55)
-          }
-        }
-      }else{
-        syncOuterProceduralMask(false)
-        hk3dStreamer?.hide()
-        livingCity?.hide()
-      }
-    }
     profiler?.markPhase(1)
     updateDynamicSceneMatrices()
     const prevSceneAutoMatrix=scene.matrixWorldAutoUpdate
@@ -1414,7 +1391,6 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   }
   const stepYield=()=>new Promise(resolve=>setTimeout(resolve,options?.offscreenWorker?4:8))
   function prepareFlight(){
-    ensureWorldV2()
     if(linked)return
     // Never block the Join Free Flight transition with a synchronous full-scene render
     // (which freezes iOS WebKit for several seconds on a pitch-black frame). Kick off
@@ -1423,107 +1399,6 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     prepareFlightAsync().catch(()=>{})
   }
   let desktopUnitsWarmed=coarseMobile||lowGpu
-  let hk3dStreamer=null
-  let livingCity=null
-  let hk3dLoading=null
-  let hk3dReady=false
-  let pendingFullPhotoMode=null
-  let fullPhotoHiddenNodes=null
-  let outerProceduralHidden=null
-  function syncOuterProceduralMask(active){
-    const hideOuter=Boolean(active&&hk3dStreamer&&(hk3dStreamer.getStats().visibleCount>0))
-    if(hideOuter&&!outerProceduralHidden){
-      outerProceduralHidden=[]
-      for(let i=0;i<scene.children.length;i++){
-        const ch=scene.children[i]
-        if(!ch?.userData?.skylineGroup)continue
-        for(let j=0;j<ch.children.length;j++){
-          const m=ch.children[j]
-          const box=m?.geometry?.boundingBox
-          if(!box)continue
-          const cx=(box.min.x+box.max.x)*0.5
-          const cz=(box.min.z+box.max.z)*0.5
-          if(cx<-248||cx>248||cz<-308||cz>308){
-            outerProceduralHidden.push([m,m.visible])
-            m.visible=false
-          }
-        }
-      }
-    }else if(!hideOuter&&outerProceduralHidden){
-      for(let i=0;i<outerProceduralHidden.length;i++){
-        const [m,wasVis]=outerProceduralHidden[i]
-        if(m)m.visible=wasVis
-      }
-      outerProceduralHidden=null
-    }
-  }
-  function ensureWorldV2(){
-    if(hk3dStreamer||hk3dLoading||airspaceDisposed)return hk3dStreamer
-    hk3dLoading=import('./hk3d-world-bundle.mjs').then(async mod=>{
-      if(airspaceDisposed)return null
-      hk3dStreamer=mod.createHk3dTilesStreamer(scene,T,{
-        baseUrl:paths?.hk3d||'/api/hk3d/',
-        ktx2Manager,
-        budgetBytes:mod.resolveHk3dBudgetBytes(q,coarseMobile),
-        upgradeGeometry:isWebGPU?upgradeGeometryForWebGPU:null
-      })
-      hk3dStreamer.ensureInit()
-      livingCity=mod.createLivingCityRenderer(scene,T,{
-        maxVehicles:coarseMobile?48:96,
-        maxPedestrians:coarseMobile?48:96,
-        upgradeGeometry:isWebGPU?upgradeGeometryForWebGPU:null
-      })
-      if(isWebGPU&&typeof renderer.compileAsync==='function'){
-        if(linking)await linking.catch(()=>{})
-        if(airspaceDisposed||isLost())return null
-        const fb=optics.frameBuffer??null
-        ensureTargetGpu(fb)
-        const oceanRt=!coarseMobile&&(ocean.mirrorQuality?.(q)??q)>0?ocean.reflection?.target:null
-        const roots=[...hk3dStreamer.prewarmRoots(),...livingCity.prewarmRoots()]
-        await compileSubtreeIntoPass(roots,fb,1,false)
-        if(oceanRt&&!inActiveClash)await compileSubtreeIntoPass(roots,oceanRt,0,true)
-      }
-      hk3dReady=true
-      if(pendingFullPhotoMode!==null){
-        const next=pendingFullPhotoMode
-        pendingFullPhotoMode=null
-        setFullPhotoMode(next)
-      }
-      return hk3dStreamer
-    }).catch(()=>{
-      hk3dLoading=null
-      return null
-    })
-    return hk3dStreamer
-  }
-  function setFullPhotoMode(enabled){
-    const want=Boolean(enabled)
-    ensureWorldV2()
-    if(!hk3dStreamer){
-      pendingFullPhotoMode=want
-      return want
-    }
-    const next=hk3dStreamer.setFullPhotoMode(want)
-    if(next&&!fullPhotoHiddenNodes){
-      fullPhotoHiddenNodes=[]
-      for(let i=0;i<scene.children.length;i++){
-        const ch=scene.children[i]
-        if(!ch||ch===hk3dStreamer.root||ch===livingCity?.root)continue
-        const nm=String(ch.name||'')
-        if(nm==='Harbour landmarks'||nm.startsWith('Survey district')||ch.userData?.skylineGroup){
-          fullPhotoHiddenNodes.push([ch,ch.visible])
-          ch.visible=false
-        }
-      }
-    }else if(!next&&fullPhotoHiddenNodes){
-      for(let i=0;i<fullPhotoHiddenNodes.length;i++){
-        const [ch,wasVis]=fullPhotoHiddenNodes[i]
-        if(ch)ch.visible=wasVis
-      }
-      fullPhotoHiddenNodes=null
-    }
-    return next
-  }
   async function prepareFlightAsync(){
     if(linked||isLost())return
     if(linking)return linking
@@ -1587,7 +1462,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
             for(let i=0;i<reliefRoots.length;i++)freezeStaticObject(reliefRoots[i])
             const extraRigRoots=!coarseMobile?(fleet.prewarmFlightRigs?.(10,14)||[]):[]
             await compileSubtreeIntoPass([...streetRoots,...reliefRoots,...extraRigRoots],fb,1,false)
-            if(oceanRt&&!inActiveClash&&extraRigRoots.length)await compileSubtreeIntoPass(extraRigRoots,oceanRt,0,true)
+            if(oceanRt&&extraRigRoots.length&&!inActiveClash)await compileSubtreeIntoPass(extraRigRoots,oceanRt,0,true)
             streetsWarmed=true
             reliefWarmed=true
             flightSubtreesWarmed=true
@@ -1723,11 +1598,6 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   }
   function dispose(){
     airspaceDisposed=true
-    hk3dStreamer?.dispose?.()
-    hk3dStreamer=null
-    livingCity?.dispose?.()
-    livingCity=null
-    fullPhotoHiddenNodes=null
     unitLoader.dispose()
     prefetchedKtx2.clear()
     wings?.reset?.()
@@ -1775,7 +1645,7 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
     get autoFit(){return autoFitMeta}
   }
   if(typeof window==='object'&&window)window.__arenaEngine=engineInfo
-  return {draw,reset,recoverContext,dispose,prepareFlight,prepareFlightAsync,ensureWorldV2,setFullPhotoMode,getHk3dStats:()=>hk3dStreamer?.getStats?.()??null,getLivingCityStats:()=>livingCity?.getStats?.()??null,getWorldV2Stats:()=>hk3dStreamer?.getStats?.()??null,track,angles,resize,quality,scene,camera,get photo(){return hills},cycle:flight.cycle,renderer,degraded,
+  return {draw,reset,recoverContext,dispose,prepareFlight,prepareFlightAsync,track,angles,resize,quality,scene,camera,get photo(){return hills},cycle:flight.cycle,renderer,degraded,
     ensureUnit:unitLoader.ensureUnit,getUnitAsset:unitLoader.getUnitAsset,unitLoader,
     backend,isWebGPU,fallbackReason,fallbackError,optics,computeFx,engineInfo,
     pendingUploads:pacer.pendingCount,noteEvent:pacer.noteEvent,

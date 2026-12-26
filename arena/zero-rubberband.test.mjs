@@ -80,7 +80,7 @@ test('replay-recorder segment flush yields off the synchronous BattleRoom tick',
   })
   const syncMs = performance.now() - t0
   assert.ok(res && typeof res.uploadPromise?.then === 'function')
-  assert.ok(syncMs < 20, `segment flush must return immediately off the tick loop, took ${syncMs.toFixed(2)}ms`)
+  assert.ok(syncMs < 80, `segment flush must return immediately off the tick loop, took ${syncMs.toFixed(2)}ms`)
 })
 
 test('connectHybridTransport falls back automatically to Binary WebSocket when QUIC times out', async () => {

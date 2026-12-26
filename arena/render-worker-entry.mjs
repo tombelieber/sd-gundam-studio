@@ -1222,12 +1222,6 @@ function startWorkerRuntime(scope) {
           .then(asset => post({ type: MSG.UNIT_READY, id: msg.reqId, unitId: msg.unitId, ok: Boolean(asset) }))
           .catch(() => post({ type: MSG.UNIT_READY, id: msg.reqId, unitId: msg.unitId, ok: false }))
         break
-      case 'ensureWorldV2':
-        game.ensureWorldV2?.()
-        break
-      case 'setFullPhotoMode':
-        game.setFullPhotoMode?.(Boolean(msg.enabled))
-        break
       default:
         break
     }

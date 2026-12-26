@@ -14,11 +14,9 @@ export const nightLandmarks = /* glsl */`
     float fall = smoothstep(3.,16.,abs(wing.x));
     float kick = max(0.,dot(reflect(view,n),vec3(-.23,.89,.39)));
     float lamp = smoothstep(.32,.86,climate.y);
-    float sweep = .5+.5*sin(programmeTime*.95+vPoint.x*.018+vPoint.z*.014);
-    vec3 solTint = mix(vec3(.018,.045,.075),vec3(.055,.038,.095),sweep);
-    vec3 lift = mix(vec3(.016,.033,.047),solTint,fall);
-    lift += vec3(.14,.18,.22)*kick*kick*kick;
-    return roof + lamp*n.y*lift*.68;
+    vec3 lift = mix(vec3(.016,.033,.047),vec3(.031,.053,.081),fall);
+    lift += vec3(.12,.16,.18)*kick*kick*kick;
+    return roof + lamp*n.y*lift*.61;
   }
 
   // Stone facades. Aim pools up the solid walls of the Cultural Centre

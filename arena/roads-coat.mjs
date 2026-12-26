@@ -55,7 +55,7 @@ const response=/* glsl */ `
   vec3 strip=vec3(.48,.72,.9)*slat*smoothstep(-.18,.64,bounce.y);
   city+=strip*(.12+.27*night);
   totalEmissiveRadiance+=city*gloss;
-  totalEmissiveRadiance+=spill*(.047+night*1.28)*(.113+gloss*.72+.117*glass+.145*wet);
+  totalEmissiveRadiance+=spill*(.047+night*1.09)*(.113+gloss*.68+.117*glass+.068*wet);
   if (kind==10.) {
     float coachGlow=label==12.?.35:1.19+.37*sin(6.28*key);
     float strips=abs(fract(st.x*3.17+st.y*.42+bounce.x+key)-.5);

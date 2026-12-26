@@ -1422,7 +1422,6 @@ export function skyline(scene, options = null) {
       m.userData.skylineFarAppliedCount = geo.drawRange.count
     }
   }
-  group.userData.skylineGroup = true
   scene.add(group)
   return {
     // Survey districts use the same environment probes and interior sheets.

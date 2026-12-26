@@ -125,8 +125,6 @@ const paths={
   sky:texture('sky','3d3cf519c19477b64ec0d2b0fec796db2dee80aa384f39133c7e8dec6004f94d'),
   pavement:texture('pavement','ea99dc0b84e67f2b21b4ab9390256892f91ec31c7add59c05889a08cd634298d'),
   ...(ktx2Paths?{ktx2:ktx2Paths,basis:basisPath}:{}),
-  worldV2:fs.existsSync(path.join(assets,'world-v2','manifest.json'))?'/world-v2/':null,
-  hk3d:'/api/hk3d/',
   wasmSimd:fs.existsSync('arena/wasm/arena_simd.wasm')?write(fs.readFileSync('arena/wasm/arena_simd.wasm'),'wasm'):null,
   simCoreWasm:fs.existsSync('arena/wasm/sim_core.wasm')?write(fs.readFileSync('arena/wasm/sim_core.wasm'),'wasm'):null,
   unitTable:fs.existsSync('arena/wasm/unit_table.bin')?write(fs.readFileSync('arena/wasm/unit_table.bin'),'bin'):null,
@@ -261,11 +259,6 @@ const html=read('play.html').replace('/*ARENA_CSS*/',()=>['play','panel','respon
   .replace('<!--ARENA_PRELOAD-->',preloadTags)
   .replace('ASSET_PATHS',JSON.stringify(paths)).replace('ARENA_JS',bootHref)
 if(/\/Users\/|\.blend\b|model\/gltf-binary|\.glb\b/.test(html+allChunks.join('\n')))throw Error('Private source in game')
-const worldV2Src=path.join(assets,'world-v2')
-if(fs.existsSync(path.join(worldV2Src,'manifest.json'))){
-  const worldV2Dest=path.join(site,'world-v2')
-  fs.cpSync(worldV2Src,worldV2Dest,{recursive:true})
-}
 fs.writeFileSync(path.join(site,'play.html'),html)
 }
 

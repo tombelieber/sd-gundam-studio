@@ -93,7 +93,7 @@ const assets=fs.readdirSync(site+'/sortie').sort()
 for(const file of assets)hash.update(file).update(fs.readFileSync(site+'/sortie/'+file))
 const views={}
 for(const file of fs.readdirSync(site).sort()){
- if(file==='trio'||file==='reel'||file==='sortie'||file==='updates-media'||file==='world-v2')continue
+ if(file==='trio'||file==='reel'||file==='sortie'||file==='updates-media')continue
  const bytes=fs.readFileSync(site+'/'+file)
  hash.update(bytes)
  if(/^(Kit|Freedom|Wings)\.html$/.test(file))views[file]=digest(bytes)

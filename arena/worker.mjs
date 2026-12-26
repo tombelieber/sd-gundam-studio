@@ -7,7 +7,6 @@ import {feedbackRequest} from './feedback.mjs'
 import {replayRequest} from './replay-api.mjs'
 import {createReplayRecorder} from './replay-recorder.mjs'
 import {createRequestLog} from './request-log.mjs'
-import {handleHk3dRequest} from './hk3d-proxy.mjs'
 import {validTag} from './auth-binding.mjs'
 import {firstEcho, ingressColo, parseJoin} from './network-fast.mjs'
 import {probeStub, route} from './network-route.mjs'
@@ -110,7 +109,6 @@ export default {
       else if (url.pathname === '/api/analytics') response = await handleAnalyticsRequest(request, env, ctx)
       else if (url.pathname === '/api/feedback') response = await feedbackRequest(request, env, ctx)
       else if (url.pathname.startsWith('/api/replays/')) response = await replayRequest(request, env)
-      else if (url.pathname.startsWith('/api/hk3d/')) response = await handleHk3dRequest(request, env, ctx)
       else if (url.pathname === '/monitor' || url.pathname.startsWith('/telemetry/')) {
         response = await telemetryRequest(request, env, ctx)
       } else if (url.pathname === '/battle/rooms') {

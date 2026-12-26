@@ -7,6 +7,40 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-26-classic-hk-skyline-restored-v145': Object.freeze([
+    {
+      id: 'v145-classic-hk-restored',
+      kind: 'single',
+      src: M('v145-classic-hk-restored.webp'),
+      tag: {
+        en: 'CLASSIC HONG KONG · 120 FPS',
+        'zh-HK': '原版高精細香港・120 FPS',
+        'zh-TW': '原版高精細香港・120 FPS',
+        'zh-CN': '原版高精细香港・120 FPS',
+        ja: 'オリジナル香港・120 FPS',
+        ko: '오리지널 홍콩 · 120 FPS',
+        th: 'ฮ่องกงต้นฉบับ · 120 FPS'
+      },
+      title: {
+        en: 'Full Crisp Hong Kong Skyline Restored Across All Flight & Online PvP Rooms',
+        'zh-HK': '全線自由飛行與線上混戰還原完整銳利香港天際線',
+        'zh-TW': '全線自由飛行與線上混戰還原完整銳利香港天際線',
+        'zh-CN': '全线自由飞行与线上混战还原完整锐利香港天际线',
+        ja: '全フライト＆オンライン対戦ルームで鮮明な香港スカイラインを完全復元',
+        ko: '모든 비행·온라인 PvP 방에 선명한 오리지널 홍콩 스카이라인 완전 복원',
+        th: 'คืนค่าเส้นขอบฟ้าฮ่องกงคมชัดครบสมบูรณ์ในทุกห้องบินอิสระและ PvP ออนไลน์'
+      },
+      caption: {
+        en: 'Handcrafted architectural towers, intact coastlines and locked frame pacing return across Central, Wan Chai, Kowloon and Victoria Harbour.',
+        'zh-HK': '中環、灣仔、尖沙咀與維港兩岸回復高對比手工建築細節、完整海岸線及穩定高幀率。',
+        'zh-TW': '中環、灣仔、尖沙咀與維港兩岸恢復高對比手工建築細節、完整海岸線及穩定高幀率。',
+        'zh-CN': '中环、湾仔、尖沙咀与维港两岸恢复高对比手工建筑细节、完整海岸线及稳定高帧率。',
+        ja: 'セントラル・湾仔・尖沙咀とビクトリアハーバー全域に鮮明な建築ディテールと安定した高フレームレートが戻りました。',
+        ko: '센트럴·완차이·침사추이와 빅토리아 하버 전역에 선명한 건축 디테일과 안정적인 고프레임이 돌아왔습니다.',
+        th: 'รายละเอียดอาคารคมชัด แนวชายฝั่งสมบูรณ์ และเฟรมเรตลื่นไหลกลับมาครบทั่วเซ็นทรัล หว่านไจ๋ จิมซาจุ่ย และอ่าววิกตอเรีย'
+      }
+    }
+  ]),
   '2026-12-26-pwa-webgpu-120hz-guide-v144': Object.freeze([
     {
       id: 'v144-pwa-webgpu-120hz-diff',

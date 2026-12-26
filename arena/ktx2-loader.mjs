@@ -458,8 +458,8 @@ export function createKtx2Manager({
     terminateProxyWorker()
   }
 
-  async function parseKtx2Buffer(buffer, options = {}) {
-    if (disposed || transcoderBroken || !buffer) return null
+  async function loadKtx2Texture(url, options = {}) {
+    if (disposed || transcoderBroken || !url || typeof fetchImpl !== 'function') return null
     const signal = options.signal
     if (signal?.aborted) throw abortError(signal)
     const directMode = useDirect()
@@ -467,22 +467,22 @@ export function createKtx2Manager({
     const proxyMode = !directMode && useProxy()
     if (!activeLoader && !proxyMode) return null
 
-    const rawBuf = buffer instanceof ArrayBuffer
-      ? buffer
-      : buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength)
-    const header = parseKtx2Header(rawBuf)
+    const res = await fetchImpl(url, { mode: 'same-origin', ...(signal ? { signal } : {}) })
+    if (!res?.ok) return null
+    const buffer = await res.arrayBuffer()
+    if (signal?.aborted) throw abortError(signal)
+    const header = parseKtx2Header(buffer)
     if (!header || !header.pixelWidth || !header.pixelHeight) return null
 
     let tex
     try {
       const effectiveTimeout = Number.isFinite(options.transcodeTimeoutMs) ? options.transcodeTimeoutMs : transcodeTimeoutMs
       tex = activeLoader
-        ? await parseKtx2Async(activeLoader, rawBuf, effectiveTimeout)
-        : await parseViaProxyWorker(rawBuf, effectiveTimeout)
+        ? await parseKtx2Async(activeLoader, buffer, effectiveTimeout)
+        : await parseViaProxyWorker(buffer, effectiveTimeout)
     } catch (err) {
-      const isTimeout = err?.code === 'KTX2_TRANSCODE_TIMEOUT'
       if (
-        (isTimeout && !options.noBreakerOnTimeout) ||
+        err?.code === 'KTX2_TRANSCODE_TIMEOUT' ||
         err?.code === 'KTX2_EVAL_ERROR' ||
         err instanceof EvalError ||
         /unsafe-eval|EvalError/i.test(String(err?.message || ''))
@@ -511,7 +511,7 @@ export function createKtx2Manager({
 
     if (options.recordVram !== false) {
       recordTextureVram(tex, {
-        label: options.name || 'ktx2-buffer',
+        label: options.name || url,
         compressed: !!tex.isCompressedTexture
       })
     }
@@ -531,21 +531,6 @@ export function createKtx2Manager({
     return tex
   }
 
-  async function loadKtx2Texture(url, options = {}) {
-    if (disposed || transcoderBroken || !url || typeof fetchImpl !== 'function') return null
-    const signal = options.signal
-    if (signal?.aborted) throw abortError(signal)
-    const directMode = useDirect()
-    const activeLoader = directMode ? ensureLoader() : null
-    const proxyMode = !directMode && useProxy()
-    if (!activeLoader && !proxyMode) return null
-
-    const res = await fetchImpl(url, { mode: 'same-origin', ...(signal ? { signal } : {}) })
-    if (!res?.ok) return null
-    const buffer = await res.arrayBuffer()
-    return parseKtx2Buffer(buffer, { ...options, name: options.name || url })
-  }
-
   function dispose() {
     if (disposed) return
     disposed = true
@@ -560,7 +545,6 @@ export function createKtx2Manager({
     get isSupported() {
       return !disposed && !transcoderBroken && support.supported && !!transcoderPath && (useDirect() || useProxy())
     },
-    parseKtx2Buffer,
     loadKtx2Texture,
     dispose
   }
