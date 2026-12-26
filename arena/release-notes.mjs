@@ -26,10 +26,10 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-26-classic-hk-skyline-restored-v145',
-    version: 'v1.45',
+    id: '2026-12-26-sniper-optic-cone-safari-netcode-v146',
+    version: 'v1.46',
     date: '2026-12-26',
-    category: 'performance',
+    category: 'multiplayer',
     featured: true,
     badge: {
       en: 'LATEST',
@@ -39,6 +39,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Cross-Harbour 16× Sniper Optic 60Hz Sync, Unified 100-Pilot Priority & Safari Low-Latency Transport',
+      'zh-HK': '跨維港 16× 狙擊鏡 60Hz 遠程同步・百人戰場統一優先演算法與 Safari 低延遲連線',
+      'zh-TW': '跨維港 16× 狙擊鏡 60Hz 遠程同步・百人戰場統一優先演算法與 Safari 低延遲連線',
+      'zh-CN': '跨维港 16× 狙击镜 60Hz 远程同步・百人战场统一优先算法与 Safari 低延迟连线',
+      ja: 'ビクトリア・ハーバー横断 16× 狙撃スコープ 60Hz 同期・100人優先同期＆Safari低遅延通信',
+      ko: '빅토리아 하버 횡단 16× 저격 스코프 60Hz 동기화 · 100인 우선 동기화 & Safari 저지연 통신',
+      th: 'ซิงค์กล้องสไนเปอร์ 16× ข้ามอ่าวที่ 60Hz · จัดลำดับห้อง 100 คน & การเชื่อมต่อความหน่วงต่ำบน Safari'
+    },
+    summary: {
+      en: 'Unified multiplayer interest synchronization across every network transport so scoping with Weapon 5 promotes cross-harbour targets up to 4.5 km away to smooth 60 Hz tracking, broadcasts scoped sniper beams and distant skyscraper collapses across the battlefield, aligns front-and-back limb hitboxes with live aim vectors, and unlocks direct WebTransport datagrams on modern Safari.',
+      'zh-HK': '全面統一多人連線視野與興趣同步規則：使用 5 號連結長距離光束步槍開鏡時，遠達 4.5 公里嘅跨海敵機即時升級至 60Hz 流暢追蹤，開鏡狙擊光束同遠方高樓倒塌全場即時可見；同時對齊五部位正面與背部受擊判定方向，並支援新版 Safari 直接啟用低延遲 WebTransport 數據報連線。',
+      'zh-TW': '全面統一多人連線視野與興趣同步規則：使用 5 號連結長距離光束步槍開鏡時，遠達 4.5 公里的跨海敵機即時升級至 60Hz 流暢追蹤，開鏡狙擊光束與遠方高樓倒塌全場即時可見；同時對齊五部位正面與背部受擊判定方向，並支援新版 Safari 直接啟用低延遲 WebTransport 資料報連線。',
+      'zh-CN': '全面统一多人连线视野与兴趣同步规则：使用 5 号连结长距离光束步枪开镜时，远达 4.5 公里的跨海敌机即时升级至 60Hz 流畅追踪，开镜狙击光束与远方高楼倒塌全场即时可见；同时对齐五部位正面与背部受击判定方向，并支持新版 Safari 直接启用低延迟 WebTransport 数据报连线。',
+      ja: '全通信モードのマルチプレイ同期ルールを完全統合。武器5の長距離スコープ展開時は最大4.5km先の対岸ターゲットを60Hzフル同期へ昇格させ、スコープ狙撃ビームや遠方のビル倒壊を戦場全体へ配信。さらに前後5部位ヒットボックスの向きを照準と完全一致させ、最新Safariでの低遅延WebTransport通信に対応しました。',
+      ko: '모든 네트워크 전송 모드의 멀티플레이 동기화 규칙을 하나로 통합했습니다. 무기 5 장거리 스코프 조준 시 최대 4.5km 대안의 표적을 60Hz로 매끄럽게 추적하고 저격 광선과 원거리 빌딩 붕괴를 전장 전역에 표시하며, 5부위 전후 히트박스 방향 정렬 및 최신 Safari 저지연 WebTransport 데이터그램 연결을 지원합니다.',
+      th: 'รวมกฎการซิงค์ผู้เล่นหลายคนให้เป็นมาตรฐานเดียวทุกช่องทาง เมื่อส่องกล้องอาวุธ 5 เป้าหมายไกลสุด 4.5 กม. ข้ามอ่าวจะซิงค์ที่ 60Hz ทันที พร้อมแสดงลำแสงสไนเปอร์และตึกถล่มระยะไกลทั่วสนามรบ จัดแนวฮิตบ็อกซ์ 5 ส่วนให้ตรงทิศทางเล็ง และรองรับ WebTransport ความหน่วงต่ำบน Safari รุ่นใหม่'
+    },
+    highlights: {
+      en: [
+        '4.5 km Sniper Optic Cone Override & Global Beam Broadcast: targets inside your reticle cone stay synced at 60 Hz across Victoria Harbour, while scoped sniper shots and distant tower collapses broadcast cleanly to harbour observers.',
+        'Fair 100-Pilot Priority, Threat Promotion & Hysteresis: closest rivals, locked threats, and active attackers always win bandwidth first with 30-unit re-entry hysteresis and fair cluster rotation so high-seat pilots never starve.',
+        'Aligned 5-Part Limb Hitboxes & Safari WebTransport Datagrams: reconciled forward/back hitbox orientation with live sniper rays and added Apple WebKit stream creation support for zero-stall UDP datagram play on Safari.'
+      ],
+      'zh-HK': [
+        '4.5 公里狙擊鏡視錐同步與全場光束廣播：準星視錐內嘅跨海目標即時升級至 60Hz 同步，開鏡狙擊光束與遠處大廈倒塌對維港兩岸機師清晰可見。',
+        '百人戰場威脅優先與平滑緩衝：最近敵機、鎖定目標同攻擊者優先獲得頻寬，配合進出場緩衝距離與密集混戰公平輪替，杜絕高座位機師延遲或閃現。',
+        '五部位受擊方向對齊與 Safari 低延遲連線：統一正面護盾臂、頭部與背部推進翼受擊方向同狙擊射線完全一致，並支援 Apple WebKit／Safari 直接建立低延遲 WebTransport 數據報連線。'
+      ],
+      'zh-TW': [
+        '4.5 公里狙擊鏡視錐同步與全場光束廣播：準星視錐內的跨海目標即時升級至 60Hz 同步，開鏡狙擊光束與遠處大廈倒塌對維港兩岸機師清晰可見。',
+        '百人戰場威脅優先與平滑緩衝：最近敵機、鎖定目標與攻擊者優先獲得頻寬，配合進出場緩衝距離與密集混戰公平輪替，杜絕高座位機師延遲或閃現。',
+        '五部位受擊方向對齊與 Safari 低延遲連線：統一正面護盾臂、頭部與背部推進翼受擊方向與狙擊射線完全一致，並支援 Apple WebKit／Safari 直接建立低延遲 WebTransport 資料報連線。'
+      ],
+      'zh-CN': [
+        '4.5 公里狙击镜视锥同步与全场光束广播：准星视锥内的跨海目标即时升级至 60Hz 同步，开镜狙击光束与远处大厦倒塌对维港两岸机师清晰可见。',
+        '百人战场威胁优先与平滑缓冲：最近敌机、锁定目标与攻击者优先获得带宽，配合进出场缓冲距离与密集混战公平轮替，杜绝高座位机师延迟或闪现。',
+        '五部位受击方向对齐与 Safari 低延迟连线：统一正面护盾臂、头部与背部推进翼受击方向与狙击射线完全一致，并支持 Apple WebKit／Safari 直接建立低延迟 WebTransport 数据报连线。'
+      ],
+      ja: [
+        '4.5km狙撃スコープ視錐台同期＆全域ビーム配信：レティクル内の対岸ターゲットを60Hzで同期し、スコープ狙撃ビームと遠方のビル倒壊をハーバー全域のパイロットへ鮮明に表示。',
+        '100人ルーム脅威優先＆ヒステリシス制御：至近距離の敵機やロック中・交戦中の相手を最優先で同期し、境界ヒステリシスと密集戦ローテーションで座席番号による遅延偏りを解消。',
+        '5部位ヒットボックス整合＆Safari WebTransport対応：頭部・シールド腕・背面ウイングの前後判定を射線ベクトルと完全一致させ、Safariでの低遅延UDPデータグラム通信に対応。'
+      ],
+      ko: [
+        '4.5km 저격 스코프 시야각 동기화 & 전장 광선 브로드캐스트: 조준선 내 대안 표적을 60Hz로 동기화하고 스코프 저격 광선과 원거리 빌딩 붕괴를 하버 전역 파일럿에게 선명하게 표시합니다.',
+        '100인 전장 위협 우선순위 & 히스테리시스: 최근접 적기와 교전 중인 위협을 최우선 동기화하며 진입·이탈 완충 구간과 밀집 교전 공정 로테이션으로 좌석 번호에 따른 지연을 없앴습니다.',
+        '5부위 히트박스 정렬 & Safari WebTransport 지원: 머리·실드 팔·등 윙의 전후 판정을 조준 광선과 완벽히 일치시키고 Safari의 저지연 UDP 데이터그램 연결을 지원합니다.'
+      ],
+      th: [
+        'ซิงค์กรวยเล็งสไนเปอร์ 4.5 กม. และลำแสงทั่วแผนที่: เป้าหมายในศูนย์เล็งข้ามอ่าวซิงค์ที่ 60Hz เต็มอัตรา พร้อมแสดงลำแสงสไนเปอร์และการถล่มของตึกไกลให้ผู้เล่นรอบอ่าวเห็นชัดเจน',
+        'จัดลำดับความสำคัญห้อง 100 คนอย่างเป็นธรรม: ศัตรูใกล้สุดและผู้โจมตีได้รับแบนด์วิดท์ก่อนเสมอ พร้อมระยะกันกระพริบและการสลับซิงค์กลุ่มใหญ่โดยไม่ตกหล่นตามหมายเลขที่นั่ง',
+        'ฮิตบ็อกซ์ 5 ส่วนตรงทิศทางเล็ง & รองรับ Safari WebTransport: จัดแนวฮิตบ็อกซ์ด้านหน้าและปีกหลังให้ตรงกับลำแสงสไนเปอร์ 100% และรองรับการเชื่อมต่อดาตาแกรมความหน่วงต่ำบน Safari'
+      ]
+    },
+    tip: {
+      en: { keys: ['2', 'R', 'RMB'], text: 'In Heavy mode (R), press 2 for the Linked Long-Range Beam Rifle (Weapon 5) and hold RMB to engage the 2×–16× Long-Range Optic across Victoria Harbour.' },
+      'zh-HK': { keys: ['2', 'R', 'RMB'], text: '喺重武裝模式（R）按 2 選擇 5 號連結長距離步槍並長按滑鼠右鍵（RMB），即可開啟 2×–16× 狙擊鏡瞄準維港對岸！' },
+      'zh-TW': { keys: ['2', 'R', 'RMB'], text: '在重武裝模式（R）按 2 選擇 5 號連結長距離步槍並長按滑鼠右鍵（RMB），即可開啟 2×–16× 狙擊鏡瞄準維港對岸！' },
+      'zh-CN': { keys: ['2', 'R', 'RMB'], text: '在重武装模式（R）按 2 选择 5 号连结长距离步枪并长按鼠标右键（RMB），即可开启 2×–16× 狙击镜瞄准维港对岸！' },
+      ja: { keys: ['2', 'R', 'RMB'], text: '重武装モード（R）で 2 を押して連結長距離ビームライフル（武器5）を選び、右クリック長押し（RMB）で 2×〜16× 長距離スコープを展開できます。' },
+      ko: { keys: ['2', 'R', 'RMB'], text: '중무장 모드(R)에서 2 키로 연결 장거리 빔 라이플(무기 5)을 선택하고 우클릭(RMB)을 유지하면 2×~16× 장거리 스코프로 대안을 저격할 수 있습니다.' },
+      th: { keys: ['2', 'R', 'RMB'], text: 'ในโหมดอาวุธหนัก (R) กด 2 เลือกปืนลำแสงระยะไกล (อาวุธ 5) แล้วคลิกขวาค้าง (RMB) เพื่อเปิดกล้องซูมระยะไกล 2×–16× เล็งข้ามฟากอ่าววิคตอเรีย' }
+    }
+  },
+  {
+    id: '2026-12-26-classic-hk-skyline-restored-v145',
+    version: 'v1.45',
+    date: '2026-12-26',
+    category: 'performance',
+    featured: false,
+    badge: {
+      en: 'HK SKYLINE',
+      'zh-HK': '原版香港',
+      'zh-TW': '原版香港',
+      'zh-CN': '原版香港',
+      ja: '香港復元',
+      ko: '오리지널 홍콩',
+      th: 'ฮ่องกงต้นฉบับ'
     },
     title: {
       en: 'Classic Hong Kong Skyline Restored — Crisp Architecture, Zero Map Artifacts & Locked 120 FPS',

@@ -354,17 +354,17 @@ test('WASM 5-part OBB raycast, limb getters, 12s lockout round-trip, and memory 
   // Clear invuln by advancing 130 ticks (invuln = 2.0s)
   for (let i = 0; i < 130; i++) room.stepOnly(1 / 60)
 
-  // Raycast all 5 OBB parts directly against seat 1
+  // Raycast all 5 OBB parts directly against seat 1 (canonical JS yaw=0 faces -Z, back=+Z)
   const slab = room.playerSlabView()
   const base = 1 * 52
   const px = slab[base]
   const py = slab[base + 1]
   const pz = slab[base + 2]
-  assert.equal(room.raycastPilotObb(1, px, py + 2.78, pz + 10, 0, 0, -1, 40), PART_HEAD)
-  assert.equal(room.raycastPilotObb(1, px, py + 1.80, pz + 10, 0, 0, -1, 40), PART_TORSO)
-  assert.equal(room.raycastPilotObb(1, px - 0.84, py + 1.82, pz + 10, 0, 0, -1, 40), PART_LEFT_SHIELD_ARM)
-  assert.equal(room.raycastPilotObb(1, px + 0.84, py + 1.82, pz + 10, 0, 0, -1, 40), PART_RIGHT_WEAPON_ARM)
-  assert.equal(room.raycastPilotObb(1, px, py + 2.02, pz - 10, 0, 0, 1, 40), PART_BACKPACK_WING)
+  assert.equal(room.raycastPilotObb(1, px, py + 2.78, pz - 10, 0, 0, 1, 40), PART_HEAD)
+  assert.equal(room.raycastPilotObb(1, px, py + 1.80, pz - 10, 0, 0, 1, 40), PART_TORSO)
+  assert.equal(room.raycastPilotObb(1, px - 0.84, py + 1.82, pz - 10, 0, 0, 1, 40), PART_LEFT_SHIELD_ARM)
+  assert.equal(room.raycastPilotObb(1, px + 0.84, py + 1.82, pz - 10, 0, 0, 1, 40), PART_RIGHT_WEAPON_ARM)
+  assert.equal(room.raycastPilotObb(1, px, py + 2.02, pz + 10, 0, 0, -1, 40), PART_BACKPACK_WING)
 
   // Break RightWeaponArm via WASM C ABI
   room.applyPartHit(0, 1, PART_RIGHT_WEAPON_ARM, 120, 0)

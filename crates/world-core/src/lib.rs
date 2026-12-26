@@ -383,10 +383,10 @@ impl WorldAsset {
                 }
             }
         }
-        if let Some(ty) = state.towers.max_floor_at(x, z, pad, feet_y) {
-            if ty > top {
-                top = ty;
-            }
+        if let Some(ty) = state.towers.max_floor_at(x, z, pad, feet_y)
+            && ty > top
+        {
+            top = ty;
         }
         top
     }
@@ -1029,6 +1029,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::unwrap_used)]
     fn tower_asymmetric_topple_opposite_direction_and_tilted_obb() {
         use towers::{Q16_HALF_PI, TOWER_FLAG_FALLEN, TOWER_FLAG_SECONDARY, TowerStructureState, q16_from_f32, q16_sin_cos, q16_to_f32};
         assert_eq!(core::mem::size_of::<TowerStructureState>(), 60);

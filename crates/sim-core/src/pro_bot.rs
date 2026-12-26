@@ -68,15 +68,15 @@ fn dense_i8(
             .get(j * 2..j * 2 + 2)
             .map_or(0i32, |b| i16::from_le_bytes([b[0], b[1]]) as i32);
         if let Some(row) = w_slice.get(j * in_len..(j + 1) * in_len) {
-            let mut wc = row.chunks_exact(4);
-            let mut xc = in_vec.chunks_exact(4);
-            for (w4, x4) in wc.by_ref().zip(xc.by_ref()) {
+            let (w_chunks, w_rem) = row.as_chunks::<4>();
+            let (x_chunks, x_rem) = in_vec.as_chunks::<4>();
+            for (w4, x4) in w_chunks.iter().zip(x_chunks.iter()) {
                 acc += (w4[0] as i8 as i32) * (x4[0] as i32)
                     + (w4[1] as i8 as i32) * (x4[1] as i32)
                     + (w4[2] as i8 as i32) * (x4[2] as i32)
                     + (w4[3] as i8 as i32) * (x4[3] as i32);
             }
-            for (&w, &x) in wc.remainder().iter().zip(xc.remainder().iter()) {
+            for (&w, &x) in w_rem.iter().zip(x_rem.iter()) {
                 acc += (w as i8 as i32) * (x as i32);
             }
         }

@@ -4,14 +4,12 @@
 // - Fallback: Binary SGF4 WebSocket (`tokio-tungstenite 0.30.0`) on TCP
 // - Simulation: Shared read-only `world-core` WorldAsset + `<320 KB` `sim-core` RoomState
 
-mod aoi;
 mod auth_ticket;
 
-use aoi::SpatialAoi;
 use auth_ticket::{sign_ticket, verify_ticket};
 use futures_util::{SinkExt, StreamExt};
 use sim_core::sgf4::{
-    QuicPilotState, Sgf4Encoder, encode_quic_delta,
+    QDL1_AOI_BUDGET_BYTES, QuicPilotState, Sgf4Encoder,
 };
 use sim_core::unit_table::UnitTable;
 use sim_core::{DT, MAX_SEATS, PilotInput, RoomState};
@@ -304,7 +302,6 @@ async fn run_room_actor(
 ) {
     let mut room = RoomState::new(&world, 0x5d60_2027);
     let mut encoder = Sgf4Encoder::new();
-    let mut aoi = SpatialAoi::new();
     let mut clients: BTreeMap<u64, ClientSlot> = BTreeMap::new();
     let mut baseline_ring: Vec<[QuicPilotState; MAX_SEATS]> =
         vec![[QuicPilotState::default(); MAX_SEATS]; BASELINE_RING_CAP];
@@ -363,32 +360,13 @@ async fn run_room_actor(
                     }
                 }
                 baseline_ticks[bslot] = room.tick;
-                aoi.rebuild(&room.occupied, &room.x, &room.z);
                 let need_sgf4 = clients.values().any(|c| !c.use_qdl1);
                 if need_sgf4 {
                     encoder.encode_all_observers(&room);
                 }
-                let has_events = !room.events.is_empty();
                 for slot in clients.values() {
                     let seat = slot.seat;
-                    let ox = room.x[seat];
-                    let oz = room.z[seat];
                     let keepalive = (room.tick as usize + seat).is_multiple_of(6);
-                    let mut should_emit = has_events || keepalive;
-                    if !should_emit {
-                        for other in 0..MAX_SEATS {
-                            if other == seat || room.occupied[other] == 0 {
-                                continue;
-                            }
-                            if aoi.should_send(room.tick, seat, ox, oz, room.x[other], room.z[other]) {
-                                should_emit = true;
-                                break;
-                            }
-                        }
-                    }
-                    if !should_emit {
-                        continue;
-                    }
                     if slot.use_qdl1 {
                         let ack = encoder.obs_last_acked_tick[seat];
                         let use_base = ack != 0
@@ -399,14 +377,16 @@ async fn run_room_actor(
                         } else {
                             None
                         };
-                        let n = encode_quic_delta(
+                        let n = encoder.encode_quic_delta_aoi_for_observer(
                             &room,
+                            seat,
                             base_ref,
                             if use_base { ack } else { 0 },
                             room.inputs[seat].subtick_frac,
+                            QDL1_AOI_BUDGET_BYTES,
                             &mut qdl_buf,
                         );
-                        if n > 0 {
+                        if n > 0 && (qdl_buf[18] > 0 || keepalive) {
                             let _ = slot.tx.try_send(qdl_buf[..n].to_vec());
                         }
                         continue;
@@ -668,6 +648,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 

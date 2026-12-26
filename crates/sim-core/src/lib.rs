@@ -2,6 +2,7 @@
 
 extern crate alloc;
 
+pub mod aoi;
 pub mod harbour;
 pub mod kernel;
 pub mod pro_bot;
@@ -561,35 +562,35 @@ impl RoomState {
             return None;
         }
 
-        // Transform ray into pilot local frame (right=+X, up=+Y, forward=+Z).
+        // Transform ray into pilot local frame matching JS/Three.js canonical convention
+        // (yaw = 0 faces -Z, right = +X, up = +Y, back = +Z; rotation.y = -yaw).
         let (sy, cy_yaw) = det_sin_cos(yaw);
         let rx0 = (ox - px) * inv_h;
         let ry0 = (oy - py) * inv_h;
         let rz0 = (oz - pz) * inv_h;
-        let lox = rx0 * cy_yaw - rz0 * sy;
+        let lox = rx0 * cy_yaw + rz0 * sy;
         let loy = ry0;
-        let loz = rx0 * sy + rz0 * cy_yaw;
-        let ldx = (dx * cy_yaw - dz * sy) * inv_h;
+        let loz = -rx0 * sy + rz0 * cy_yaw;
+        let ldx = (dx * cy_yaw + dz * sy) * inv_h;
         let ldy = dy * inv_h;
-        let ldz = (dx * sy + dz * cy_yaw) * inv_h;
+        let ldz = (-dx * sy + dz * cy_yaw) * inv_h;
 
         let lean = if dashing != 0 { 0.18 } else { 0.0 } + f32_clamp(pitch, -0.5, 0.5) * 0.14;
         let guard_in = if guard != 0 { 0.34 } else { 0.0 };
         let guard_fwd = if guard != 0 { 0.30 } else { 0.0 };
 
-        // [cx, cy, cz, hx, hy, hz]
+        // [cx, cy, cz, hx, hy, hz] (front = -Z, back = +Z)
         let obbs: [[f32; 6]; PART_COUNT] = [
-            [0.0, 2.78, 0.05 + lean, 0.38, 0.35, 0.38],                     // 0: Head
-            [0.0, 1.80, lean * 0.45, 0.58, 0.68, 0.44],                     // 1: Torso
-            [-0.84 + guard_in, 1.82, 0.14 + guard_fwd, 0.40, 0.64, 0.42],   // 2: LeftShieldArm
-            [0.84, 1.82, 0.16, 0.40, 0.64, 0.42],                           // 3: RightWeaponArm
-            [0.0, 2.02, -0.68, 0.96, 0.80, 0.34],                           // 4: BackpackWing
+            [0.0, 2.78, -0.05 - lean, 0.38, 0.35, 0.38],                     // 0: Head
+            [0.0, 1.80, -lean * 0.45, 0.58, 0.68, 0.44],                     // 1: Torso
+            [-0.84 + guard_in, 1.82, -0.14 - guard_fwd, 0.40, 0.64, 0.42],   // 2: LeftShieldArm
+            [0.84, 1.82, -0.16, 0.40, 0.64, 0.42],                           // 3: RightWeaponArm
+            [0.0, 2.02, 0.68, 0.96, 0.80, 0.34],                             // 4: BackpackWing
         ];
 
         let mut best_t = max_t;
         let mut best_part: i32 = -1;
-        for p in 0..PART_COUNT {
-            let b = obbs[p];
+        for (p, &b) in obbs.iter().enumerate().take(PART_COUNT) {
             let mut tmin = 0.0f32;
             let mut tmax = best_t;
             let mut hit = true;
@@ -609,9 +610,7 @@ impl RoomState {
                     let mut t1 = (-he - o) * inv;
                     let mut t2 = (he - o) * inv;
                     if t1 > t2 {
-                        let tmp = t1;
-                        t1 = t2;
-                        t2 = tmp;
+                        core::mem::swap(&mut t1, &mut t2);
                     }
                     if t1 > tmin {
                         tmin = t1;
@@ -640,23 +639,21 @@ impl RoomState {
     #[inline(always)]
     pub fn is_weapon_bank_locked(&self, seat: usize, form: u8, slot_idx: usize, behavior: u8) -> bool {
         let mask = self.part_break_mask[seat];
-        if (mask & (1u8 << (PART_RIGHT_WEAPON_ARM as u8))) != 0 {
-            if slot_idx == 0
-                && (behavior == WeaponBehavior::BeamBolt as u8
-                    || behavior == WeaponBehavior::HitscanSniper as u8)
-            {
-                return true;
-            }
+        if (mask & (1u8 << (PART_RIGHT_WEAPON_ARM as u8))) != 0
+            && slot_idx == 0
+            && (behavior == WeaponBehavior::BeamBolt as u8
+                || behavior == WeaponBehavior::HitscanSniper as u8)
+        {
+            return true;
         }
-        if (mask & (1u8 << (PART_BACKPACK_WING as u8))) != 0 {
-            if form == 1
+        if (mask & (1u8 << (PART_BACKPACK_WING as u8))) != 0
+            && (form == 1
                 || slot_idx == 2
                 || behavior == WeaponBehavior::RemotePod as u8
                 || behavior == WeaponBehavior::CloseBurst as u8
-                || behavior == WeaponBehavior::BitOnForm as u8
-            {
-                return true;
-            }
+                || behavior == WeaponBehavior::BitOnForm as u8)
+        {
+            return true;
         }
         false
     }
@@ -1025,7 +1022,7 @@ impl RoomState {
                 };
                 let speed = (if dash { 44.0 } else { 22.0 }) * mod_mult;
                 let tvx = (inp.mx * cy + inp.mz * sy) * speed;
-                let tvz = (-inp.mx * sy + inp.mz * cy) * speed;
+                let tvz = (inp.mx * sy - inp.mz * cy) * speed;
                 let tvy = sp * 10.0;
                 self.vx[i] += (tvx - self.vx[i]) * 0.18;
                 self.vy[i] += (tvy - self.vy[i]) * 0.18;
@@ -1086,7 +1083,7 @@ impl RoomState {
                     };
                     let fx = sy * cp;
                     let fy = sp;
-                    let fz = cy * cp;
+                    let fz = -cy * cp;
                     match WeaponBehavior::from_u8(bank.behavior) {
                         WeaponBehavior::RemotePod => {
                             let pods = if bank.pod_count > 0 {
@@ -1110,7 +1107,7 @@ impl RoomState {
                             let (ssp, scp) = det_sin_cos(spitch);
                             let sfx = ssy * scp;
                             let sfy = ssp;
-                            let sfz = scy * scp;
+                            let sfz = -scy * scp;
                             let wall_t = world
                                 .raycast_segment(
                                     &self.world,
@@ -1542,8 +1539,7 @@ impl RoomState {
         h = fnv1a_mix_u32(h, self.world.dmg_len as u32);
         let tn = (self.world.towers.active_count as usize).min(MAX_ACTIVE_TOWERS);
         h = fnv1a_mix_u32(h, tn as u32);
-        for i in 0..tn {
-            let t = &self.world.towers.slots[i];
+        for t in self.world.towers.slots.iter().take(tn) {
             if !t.is_active() {
                 continue;
             }
@@ -2440,13 +2436,13 @@ mod tests {
 
         // Run 30 ticks forward and record snapshots + inputs.
         for t in 1..=30u32 {
-            for s in 0..10 {
-                room.inputs[s] = PilotInput {
+            for (s, inp_slot) in room.inputs.iter_mut().enumerate().take(10) {
+                *inp_slot = PilotInput {
                     mx: ((t + s as u32) as f32 * 0.17).sin(),
                     mz: ((t + s as u32) as f32 * 0.11).cos(),
                     yaw: (t as f32) * 0.05 + (s as f32) * 0.2,
                     pitch: 0.02 * (t as f32).sin(),
-                    buttons: if t % 7 == 0 { 1 } else if t % 5 == 0 { 2 } else { 0 },
+                    buttons: if t.is_multiple_of(7) { 1 } else if t.is_multiple_of(5) { 2 } else { 0 },
                     weapon_slot: 1,
                     alt_mask: 0,
                     subtick_frac: ((t * 17 + s as u32 * 31) & 255) as u8,
@@ -2494,7 +2490,7 @@ mod tests {
 
         // 1) Sub-tick moving target interpolation:
         // Victim moves from x = -4.0 (prev) to x = +4.0 (curr) during one tick.
-        // Shooter at (0, 0, 0) aims straight along +Z (yaw=0, pitch=0).
+        // Shooter at (0, 0, 0) aims straight along -Z (canonical JS yaw=0, pitch=0).
         // At subtick=0 (alpha=0.0, target at x=-4): MISS.
         // At subtick=128 (alpha≈0.502, target at x≈+0.016): HIT!
         let run_shot = |subtick: u8| -> bool {
@@ -2508,7 +2504,7 @@ mod tests {
             room.z[0] = 0.0;
             room.x[1] = -4.0;
             room.y[1] = 0.0;
-            room.z[1] = 30.0;
+            room.z[1] = -30.0;
             // Give victim huge +X velocity so it crosses x=0 mid-tick (vx*DT = 8.0m -> vx=480m/s).
             // Use prev_x override via direct velocity step check: instead test shooter yaw sweep!
             // Shooter sweeps yaw from -0.25 rad (miss left) to +0.25 rad (miss right), crossing 0.0 at subtick=128!
@@ -2645,14 +2641,14 @@ mod tests {
             if t % 1200 == 300 {
                 r.waves.spawn_f32(120.0 + ((t % 600) as f32) * 0.05, 0.0, t, 1.1, 9.0, WAVE_FLAG_BLAST);
             }
-            for s in 0..6 {
+            for (s, inp_slot) in r.inputs.iter_mut().enumerate().take(6) {
                 let phase = ((t + s as u32 * 37) % 120) as f32 * (1.0 / 120.0);
-                r.inputs[s] = PilotInput {
+                *inp_slot = PilotInput {
                     mx: if phase < 0.5 { 0.4 } else { -0.4 },
                     mz: if (t / 60).is_multiple_of(2) { 0.3 } else { -0.3 },
                     yaw: (phase - 0.5) * 2.0,
                     pitch: -0.05,
-                    buttons: if t % 29 == 0 { 1 } else if t % 17 == 0 { 2 } else { 0 },
+                    buttons: if t.is_multiple_of(29) { 1 } else if t.is_multiple_of(17) { 2 } else { 0 },
                     weapon_slot: 1,
                     alt_mask: 0,
                     subtick_frac: ((t * 13 + s as u32 * 7) & 255) as u8,
@@ -2709,20 +2705,20 @@ mod tests {
         units.units[0].banks[2].recovery = 0.4;
         units.units[0].height = 1.0;
 
-        // 1) All 5 OBB parts resolve accurately at yaw=0 (facing +Z, shooter shooting from +Z along -Z).
+        // 1) All 5 OBB parts resolve accurately at yaw=0 (facing -Z, shooter shooting from -Z along +Z).
         let ray = |ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, guard: u8, yaw: f32, h: f32| {
             RoomState::raycast_pilot_obb(ox, oy, oz, dx, dy, dz, 60.0, 0.0, 0.0, 0.0, yaw, 0.0, guard, 0, h)
                 .map(|(_, p)| p as usize)
         };
-        assert_eq!(ray(0.0, 2.78, 10.0, 0.0, 0.0, -1.0, 0, 0.0, 1.0), Some(PART_HEAD));
-        assert_eq!(ray(0.0, 1.80, 10.0, 0.0, 0.0, -1.0, 0, 0.0, 1.0), Some(PART_TORSO));
-        assert_eq!(ray(-0.84, 1.82, 10.0, 0.0, 0.0, -1.0, 0, 0.0, 1.0), Some(PART_LEFT_SHIELD_ARM));
-        assert_eq!(ray(0.84, 1.82, 10.0, 0.0, 0.0, -1.0, 0, 0.0, 1.0), Some(PART_RIGHT_WEAPON_ARM));
-        assert_eq!(ray(0.0, 2.02, -10.0, 0.0, 0.0, 1.0, 0, 0.0, 1.0), Some(PART_BACKPACK_WING));
+        assert_eq!(ray(0.0, 2.78, -10.0, 0.0, 0.0, 1.0, 0, 0.0, 1.0), Some(PART_HEAD));
+        assert_eq!(ray(0.0, 1.80, -10.0, 0.0, 0.0, 1.0, 0, 0.0, 1.0), Some(PART_TORSO));
+        assert_eq!(ray(-0.84, 1.82, -10.0, 0.0, 0.0, 1.0, 0, 0.0, 1.0), Some(PART_LEFT_SHIELD_ARM));
+        assert_eq!(ray(0.84, 1.82, -10.0, 0.0, 0.0, 1.0, 0, 0.0, 1.0), Some(PART_RIGHT_WEAPON_ARM));
+        assert_eq!(ray(0.0, 2.02, 10.0, 0.0, 0.0, -1.0, 0, 0.0, 1.0), Some(PART_BACKPACK_WING));
         // Guard pulls LeftShieldArm inward toward x=-0.50
-        assert_eq!(ray(-0.50, 1.82, 10.0, 0.0, 0.0, -1.0, 1, 0.0, 1.0), Some(PART_LEFT_SHIELD_ARM));
+        assert_eq!(ray(-0.50, 1.82, -10.0, 0.0, 0.0, 1.0, 1, 0.0, 1.0), Some(PART_LEFT_SHIELD_ARM));
         // Height scaling (e.g. 1.5x tall unit raises head center to ~4.17m)
-        assert_eq!(ray(0.0, 4.17, 10.0, 0.0, 0.0, -1.0, 0, 0.0, 1.5), Some(PART_HEAD));
+        assert_eq!(ray(0.0, 4.17, -10.0, 0.0, 0.0, 1.0, 0, 0.0, 1.5), Some(PART_HEAD));
 
         // 2) Damage multipliers: Head 1.35x crit, LeftShieldArm 0.85x + shield drain.
         let mut r = RoomState::new(&world, 501);

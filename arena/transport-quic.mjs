@@ -92,7 +92,14 @@ export async function openWebTransport({
     if (tok) await ctrlWriter.write(tok)
   }
 
-  const dgWriter = wt.datagrams.writable.getWriter()
+  const dgWritable = typeof wt.datagrams?.createWritable === 'function'
+    ? wt.datagrams.createWritable()
+    : wt.datagrams?.writable
+  if (!dgWritable || typeof dgWritable.getWriter !== 'function') {
+    closeQuietly(wt)
+    throw new Error('WebTransport datagrams writable unavailable')
+  }
+  const dgWriter = dgWritable.getWriter()
   const dgReader = wt.datagrams.readable.getReader()
   let closed = false
   let lastAckedTick = 0

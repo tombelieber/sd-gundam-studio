@@ -7,6 +7,72 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-26-sniper-optic-cone-safari-netcode-v146': Object.freeze([
+    {
+      id: 'v146-sniper-optic-cone',
+      kind: 'single',
+      src: M('v146-sniper-optic-cone.webp'),
+      tag: {
+        en: '4.5 KM LONG-RANGE OPTIC SYNC · 60 HZ',
+        'zh-HK': '4.5 公里超遠距光學同步・60 Hz 鎖定',
+        'zh-TW': '4.5 公里超遠距光學同步・60 Hz 鎖定',
+        'zh-CN': '4.5 公里超远距光学同步・60 Hz 锁定',
+        ja: '4.5km 超長距離光学同期・60Hz',
+        ko: '4.5km 초장거리 광학 동기화 · 60Hz',
+        th: 'ซิงค์กล้องสไนเปอร์ระยะไกล 4.5 กม. · 60Hz'
+      },
+      title: {
+        en: 'Whole-Harbour 16× Sniper Optic Tracking & Global Cross-Harbour Beam Visibility',
+        'zh-HK': '跨維港 16× 狙擊鏡全地圖 60Hz 精準追蹤與全場遠程光束同步',
+        'zh-TW': '跨維港 16× 狙擊鏡全地圖 60Hz 精準追蹤與全場遠程光束同步',
+        'zh-CN': '跨维港 16× 狙击镜全地图 60Hz 精准追踪与全场远程光束同步',
+        ja: 'ビクトリア・ハーバー横断 16× 狙撃スコープ 60Hz 同期＆全域ビーム可視化',
+        ko: '빅토리아 하버 횡단 16× 저격 스코프 60Hz 동기화 & 전장 광선 가시화',
+        th: 'กล้องซูม 16× ซิงค์เป้าหมายข้ามฟากอ่าวที่ 60Hz พร้อมเห็นลำแสงสไนเปอร์ทั่วแผนที่'
+      },
+      caption: {
+        en: 'Aiming through the 2×–16× Linked Long-Range Optic now promotes distant rivals up to 4.5 km across Victoria Harbour to full 60 Hz tracking, while scoped sniper beams and distant tower collapses broadcast cleanly across 100-pilot rooms.',
+        'zh-HK': '開啟 2×–16× 連結長距離狙擊鏡瞄準對岸時，遠達 4.5 公里嘅敵機即時升級至 60Hz 滿幀同步，開鏡狙擊光束同遠方大廈倒塌亦會喺百人戰場全場清晰呈現。',
+        'zh-TW': '開啟 2×–16× 連結長距離狙擊鏡瞄準對岸時，遠達 4.5 公里的敵機即時升級至 60Hz 滿幀同步，開鏡狙擊光束與遠方大廈倒塌亦會在百人戰場全場清晰呈現。',
+        'zh-CN': '开启 2×–16× 连结长距离狙击镜瞄准对岸时，远达 4.5 公里的敌机即时升级至 60Hz 满帧同步，开镜狙击光束与远方大厦倒塌也会在百人战场全场清晰呈现。',
+        ja: '2×〜16×連結長距離スコープで対岸を覗くと、最大4.5km先の敵機が即座に60Hzフル同期へ昇格。スコープ狙撃ビームや遠方のビル倒壊も100人ルーム全域へ鮮明に配信されます。',
+        ko: '2×~16× 연결 장거리 스코프로 대안을 조준하면 최대 4.5km 거리의 적기가 즉시 60Hz 풀 동기화로 승격되며, 스코프 저격 광선과 원거리 빌딩 붕괴도 100인 전장 전역에 선명하게 전달됩니다.',
+        th: 'เมื่อเล็งผ่านกล้องระยะไกล 2×–16× ศัตรูที่อยู่ไกลถึง 4.5 กม. ข้ามอ่าววิคตอเรียจะถูกซิงค์ที่ 60Hz เต็มอัตรา พร้อมถ่ายทอดลำแสงสไนเปอร์และการถล่มของตึกไกลทั่วห้อง 100 คน'
+      }
+    },
+    {
+      id: 'v146-harbour-long-range',
+      kind: 'single',
+      src: M('v146-harbour-long-range.webp'),
+      tag: {
+        en: '100-PILOT PRIORITY & SAFARI QUIC DATAGRAMS',
+        'zh-HK': '百人戰場近戰優先・Safari 低延遲連線',
+        'zh-TW': '百人戰場近戰優先・Safari 低延遲連線',
+        'zh-CN': '百人战场近战优先・Safari 低延迟连线',
+        ja: '100人乱戦優先同期＆Safari低遅延通信',
+        ko: '100인 난전 우선 동기화 & Safari 저지연 통신',
+        th: 'จัดลำดับความสำคัญห้อง 100 คน & การเชื่อมต่อความหน่วงต่ำบน Safari'
+      },
+      title: {
+        en: 'Fair 100-Pilot Close-Combat Rotation, Aligned Part Hitboxes & Safari Low-Latency Transport',
+        'zh-HK': '百人密集混戰零飢餓輪替、精準五部位受擊判定與 Safari 低延遲數據報支援',
+        'zh-TW': '百人密集混戰零飢餓輪替、精準五部位受擊判定與 Safari 低延遲資料報支援',
+        'zh-CN': '百人密集混战零饥饿轮替、精准五部位受击判定与 Safari 低延迟数据报支持',
+        ja: '100人密集戦の公平ローテーション、5部位ヒットボックス整合＆Safari低遅延データグラム対応',
+        ko: '100인 밀집 교전 공정 로테이션, 5부위 히트박스 정렬 & Safari 저지연 데이터그램 지원',
+        th: 'ระบบสลับซิงค์ระยะประชิด 100 คนอย่างเป็นธรรม ฮิตบ็อกซ์ 5 ส่วนแม่นยำ และรองรับดาตาแกรมความหน่วงต่ำบน Safari'
+      },
+      caption: {
+        en: 'Closest threats and active attackers always take priority in 100-pilot rooms with smooth approach hysteresis, front/rear limb hitboxes align identically with live aim vectors, and modern Safari browsers connect directly over low-latency WebTransport datagrams.',
+        'zh-HK': '百人同場時自動優先同步最近威脅與鎖定目標並加入平滑進出緩衝，正面與背部組件受擊判定同準星方向完全一致，同時支援新版 Safari 直接啟用低延遲 WebTransport 連線。',
+        'zh-TW': '百人同場時自動優先同步最近威脅與鎖定目標並加入平滑進出緩衝，正面與背部組件受擊判定與準星方向完全一致，同時支援新版 Safari 直接啟用低延遲 WebTransport 連線。',
+        'zh-CN': '百人同场时自动优先同步最近威胁与锁定目标并加入平滑进出缓冲，正面与背部组件受击判定与准星方向完全一致，同时支持新版 Safari 直接启用低延迟 WebTransport 连线。',
+        ja: '100人ルームでも最接近の脅威や交戦相手を最優先で同期し、境界付近のちらつきも解消。前後5部位の当たり判定が照準ベクトルと完全一致し、最新Safariでの低遅延WebTransport通信にも対応しました。',
+        ko: '100인 룸에서도 가장 가까운 위협과 교전 상대를 최우선 동기화하고 경계 깜빡임을 방지합니다. 전후 5부위 히트박스가 조준 방향과 완전히 일치하며 최신 Safari의 저지연 WebTransport 연결도 지원합니다.',
+        th: 'ให้ความสำคัญกับศัตรูใกล้ตัวและผู้โจมตีเป็นอันดับแรกในห้อง 100 คน จัดแนวฮิตบ็อกซ์ด้านหน้าและด้านหลังให้ตรงกับทิศทางเล็ง 100% และรองรับ WebTransport ความหน่วงต่ำบน Safari รุ่นใหม่'
+      }
+    }
+  ]),
   '2026-12-26-classic-hk-skyline-restored-v145': Object.freeze([
     {
       id: 'v145-classic-hk-restored',

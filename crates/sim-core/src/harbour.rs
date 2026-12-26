@@ -206,6 +206,7 @@ impl HarbourWavePool {
     }
 
     #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
     pub fn maybe_spawn_for_f32(
         &mut self,
         x: f32,

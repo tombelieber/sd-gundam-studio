@@ -149,3 +149,39 @@ test('connectHybridTransport skips straight to WebSocket when WebTransport is un
   assert.ok(elapsed < 50, `unsupported browser fallback must be immediate, got ${elapsed.toFixed(1)}ms`)
   conn.close()
 })
+
+test('connectHybridTransport supports WebKit/Safari datagrams.createWritable() when datagrams.writable is undefined', async () => {
+  let lastWt = null
+  let createWritableCalls = 0
+  const recv = []
+  const conn = await connectHybridTransport({
+    quicUrl: 'https://edge.example/wt',
+    wsUrl: 'wss://edge.example/ws',
+    WebTransportImpl: class extends FakeWebTransport {
+      constructor(u, o) {
+        super(u, o)
+        const origWritable = this.datagrams.writable
+        this.datagrams = {
+          readable: this.datagrams.readable,
+          createWritable: () => {
+            createWritableCalls++
+            return origWritable
+          }
+        }
+        lastWt = this
+      }
+    },
+    WebSocketImpl: FakeWebSocket,
+    onBinary: b => recv.push(b)
+  })
+  assert.equal(conn.mode, 'quic')
+  assert.equal(conn.fallbackReason, null)
+  assert.equal(createWritableCalls, 1)
+  assert.equal(conn.sendAckedInput({ weapon: 2, buttons: 1 }, 64, 1), true)
+  await new Promise(r => setTimeout(r, 10))
+  assert.equal(lastWt.sentDatagrams.length, 1)
+  assert.equal(lastWt.sentDatagrams[0].byteLength, 20)
+  assert.equal(recv.length, 1)
+  conn.close()
+  assert.equal(lastWt.closed, true)
+})

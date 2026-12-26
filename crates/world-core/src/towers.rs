@@ -177,7 +177,7 @@ pub fn q16_atan2(y: i32, x: i32) -> i32 {
     let ay = iabs_i64(y as i64);
     let swap = ay > ax;
     let (num, den) = if swap { (ax, ay) } else { (ay, ax) };
-    let z = ((num << Q16_SHIFT) / den.max(1)) as i64;
+    let z = (num << Q16_SHIFT) / den.max(1);
     let z2 = (z * z) >> Q16_SHIFT;
     // atan(z) ~= z * (0.999866 - 0.3302995*z^2 + 0.180141*z^4 - 0.085133*z^6 + 0.020835*z^8)
     let p = (((((1_365 * z2) >> Q16_SHIFT) - 5_579) * z2) >> Q16_SHIFT) + 11_806;
@@ -205,7 +205,7 @@ pub fn is_harbour_water_f32(x: f32, z: f32) -> bool {
     if ax <= 22.0 && az <= 65.0 {
         return false;
     }
-    z >= -70.0 && z <= 78.0 && x >= -270.0 && x <= 290.0
+    (-70.0..=78.0).contains(&z) && (-270.0..=290.0).contains(&x)
 }
 
 #[inline(always)]
@@ -403,10 +403,9 @@ impl TowerStructureState {
             let tip_x = self.cx_q16.saturating_add(q16_mul(sin_y, reach));
             let tip_z = self.cz_q16.saturating_add(q16_mul(cos_y, reach));
             let tip_y = self.cy_q16.saturating_add(q16_mul(self.h_q16, cos_t));
-            if tip_y <= TOWER_WATER_Y_MAX_Q16 && is_harbour_water_q16(tip_x, tip_z) {
-                self.water_emitted = 1;
-                water_hit = Some((tip_x, tip_z));
-            } else if impacted_now && is_harbour_water_q16(tip_x, tip_z) {
+            if (tip_y <= TOWER_WATER_Y_MAX_Q16 || impacted_now)
+                && is_harbour_water_q16(tip_x, tip_z)
+            {
                 self.water_emitted = 1;
                 water_hit = Some((tip_x, tip_z));
             }
@@ -640,12 +639,7 @@ impl TowerPool {
 
     pub fn find_slot(&self, tower_id: u32) -> Option<usize> {
         let n = (self.active_count as usize).min(MAX_ACTIVE_TOWERS);
-        for i in 0..n {
-            if self.slots[i].is_active() && self.slots[i].tower_id == tower_id {
-                return Some(i);
-            }
-        }
-        None
+        (0..n).find(|&i| self.slots[i].is_active() && self.slots[i].tower_id == tower_id)
     }
 
     /// Register or fetch a sparse tower slot. Returns slot index, or `None` if pool is full.
@@ -806,8 +800,7 @@ impl TowerPool {
         let n = (self.active_count as usize).min(MAX_ACTIVE_TOWERS);
         let mut best_t = max_t;
         let mut best: Option<(usize, u32, f32)> = None;
-        for i in 0..n {
-            let t = &self.slots[i];
+        for (i, t) in self.slots.iter().enumerate().take(n) {
             if !t.is_active() || !t.is_tilted_or_fallen() {
                 continue;
             }
@@ -825,8 +818,7 @@ impl TowerPool {
     pub fn max_floor_at(&self, x: f32, z: f32, pad: f32, feet_y: f32) -> Option<f32> {
         let n = (self.active_count as usize).min(MAX_ACTIVE_TOWERS);
         let mut best: Option<f32> = None;
-        for i in 0..n {
-            let t = &self.slots[i];
+        for t in self.slots.iter().take(n) {
             if !t.is_active() || !t.is_tilted_or_fallen() {
                 continue;
             }
@@ -844,8 +836,7 @@ impl TowerPool {
     #[inline(always)]
     pub fn is_slab_tilted(&self, slab_idx: u32) -> bool {
         let n = (self.active_count as usize).min(MAX_ACTIVE_TOWERS);
-        for i in 0..n {
-            let t = &self.slots[i];
+        for t in self.slots.iter().take(n) {
             if t.is_active() && t.is_tilted_or_fallen() && t.slab_idx == slab_idx {
                 return true;
             }

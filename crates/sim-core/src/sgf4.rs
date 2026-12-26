@@ -4,7 +4,11 @@
 
 use alloc::vec;
 use alloc::vec::Vec;
-use crate::{MAX_SEATS, RoomState};
+use crate::aoi::{
+    AoiSelection, INITIAL_LAST_SENT, SNIPER_WIRE_HAND, STATE_ACTIVE, STATE_VACANT,
+    commit_emitted, commit_vacated_and_distant, is_scoped_sniper_shot, select_for_observer,
+};
+use crate::{EV_FRACTURE, MAX_SEATS, RoomState};
 
 pub const BINARY_OW_MAGIC: u32 = 0x5347_4634; // 'SGF4'
 pub const QUIC_DELTA_MAGIC: u32 = 0x5144_4c31; // 'QDL1'
@@ -17,14 +21,6 @@ const TAG_U16: u32 = 1;
 const TAG_M16: u32 = 2;
 const TAG_F32: u32 = 3;
 
-const NEAR_R2: f32 = 95.0 * 95.0;
-const MID_R2: f32 = 240.0 * 240.0;
-const FAR_R2: f32 = 520.0 * 520.0;
-const EVENT_R2: f32 = 220.0 * 220.0;
-const MAX_NEAR: usize = 14;
-const MAX_MID: usize = 8;
-const MAX_FAR: usize = 5;
-const MAX_EVENTS_PER_FRAME: usize = 36;
 const SLICE_CAP: usize = 112;
 pub const SGF4_OUT_CAP: usize = 512 * 1024;
 
@@ -96,6 +92,7 @@ pub struct Sgf4Encoder {
     pub obs_ack_mask: [u32; MAX_SEATS],
     pub obs_twv_rev: [u32; MAX_SEATS],
     pub obs_known: Vec<u8>,
+    pub obs_last_sent: Vec<i32>,
     pub out_buf: Vec<u8>,
     pub out_offsets: [u32; MAX_SEATS],
     pub out_lens: [u32; MAX_SEATS],
@@ -122,7 +119,8 @@ impl Sgf4Encoder {
             obs_last_acked_tick: [0; MAX_SEATS],
             obs_ack_mask: [0; MAX_SEATS],
             obs_twv_rev: [0; MAX_SEATS],
-            obs_known: vec![0u8; MAX_SEATS * MAX_SEATS],
+            obs_known: vec![STATE_VACANT; MAX_SEATS * MAX_SEATS],
+            obs_last_sent: vec![INITIAL_LAST_SENT; MAX_SEATS * MAX_SEATS],
             out_buf: vec![0u8; SGF4_OUT_CAP],
             out_offsets: [0; MAX_SEATS],
             out_lens: [0; MAX_SEATS],
@@ -137,6 +135,9 @@ impl Sgf4Encoder {
             self.obs_last_acked_tick[obs] = 0;
             self.obs_ack_mask[obs] = 0;
             self.obs_twv_rev[obs] = 0;
+            let base = obs * MAX_SEATS;
+            self.obs_known[base..base + MAX_SEATS].fill(STATE_VACANT);
+            self.obs_last_sent[base..base + MAX_SEATS].fill(INITIAL_LAST_SENT);
         }
     }
 
@@ -267,6 +268,7 @@ impl Sgf4Encoder {
         let tick = state.tick;
         let mut cursor = 0usize;
         let mut checksum = 0u32;
+        let mut sel = AoiSelection::new();
 
         for obs in 0..MAX_SEATS {
             if state.occupied[obs] == 0 {
@@ -287,109 +289,73 @@ impl Sgf4Encoder {
                 continue;
             }
             let mut off = frame_start + 26;
-            let ox = state.x[obs];
-            let oy = state.y[obs];
-            let oz = state.z[obs];
+            let know_base = obs * MAX_SEATS;
+            let known_slice = &mut self.obs_known[know_base..know_base + MAX_SEATS];
+            let last_sent_slice = &mut self.obs_last_sent[know_base..know_base + MAX_SEATS];
+
+            select_for_observer(state, obs, full_sync, known_slice, last_sent_slice, &mut sel);
+            commit_vacated_and_distant(full_sync, obs, &sel, known_slice, last_sent_slice);
 
             let mut updated_count = 0u8;
-            let mut distant_ids = [0u8; MAX_SEATS];
-            let mut distant_count = 0usize;
-            let know_base = obs * MAX_SEATS;
-
-            {
-                let src = if full_sync { &self.slice_with_name } else { &self.slice_no_name };
-                let slen = if full_sync {
-                    self.slice_with_name_len[obs] as usize
+            for i in 0..sel.emit_count {
+                let id = sel.emit_ids[i] as usize;
+                let need_name = sel.emit_need_name[i];
+                let src = if need_name {
+                    &self.slice_with_name
                 } else {
-                    self.slice_no_name_len[obs] as usize
+                    &self.slice_no_name
                 };
-                let s0 = obs * SLICE_CAP;
+                let slen = if need_name {
+                    self.slice_with_name_len[id] as usize
+                } else {
+                    self.slice_no_name_len[id] as usize
+                };
+                if off + slen >= self.out_buf.len() {
+                    break;
+                }
+                let s0 = id * SLICE_CAP;
                 self.out_buf[off..off + slen].copy_from_slice(&src[s0..s0 + slen]);
                 off += slen;
-                updated_count += 1;
-                self.obs_known[know_base + obs] = 1;
+                updated_count = updated_count.saturating_add(1);
+                commit_emitted(id, tick, known_slice, last_sent_slice);
             }
 
-            let mut near_sent = 0usize;
-            let mut mid_sent = 0usize;
-            let mut far_sent = 0usize;
-            for id in 0..MAX_SEATS {
-                if id == obs || state.occupied[id] == 0 {
-                    continue;
-                }
-                let dx = state.x[id] - ox;
-                let dy = state.y[id] - oy;
-                let dz = state.z[id] - oz;
-                let d2 = dx * dx + dy * dy + dz * dz;
-                let known = self.obs_known[know_base + id];
-                let emit = if d2 > FAR_R2 {
-                    if full_sync || known != 2 {
-                        distant_ids[distant_count] = id as u8;
-                        distant_count += 1;
-                        self.obs_known[know_base + id] = 2;
-                    }
-                    false
-                } else if full_sync || known != 1 {
-                    true
-                } else if d2 <= NEAR_R2 {
-                    if near_sent < MAX_NEAR {
-                        near_sent += 1;
-                        true
-                    } else {
-                        false
-                    }
-                } else if d2 <= MID_R2 {
-                    if mid_sent < MAX_MID && (tick as usize + id).is_multiple_of(3) {
-                        mid_sent += 1;
-                        true
-                    } else {
-                        false
-                    }
-                } else if far_sent < MAX_FAR && (tick as usize + id).is_multiple_of(10) {
-                    far_sent += 1;
-                    true
-                } else {
-                    false
-                };
-
-                if emit && off + SLICE_CAP < self.out_buf.len() {
-                    let need_name = full_sync || known != 1;
-                    let src = if need_name { &self.slice_with_name } else { &self.slice_no_name };
-                    let slen = if need_name {
-                        self.slice_with_name_len[id] as usize
-                    } else {
-                        self.slice_no_name_len[id] as usize
-                    };
-                    let s0 = id * SLICE_CAP;
-                    self.out_buf[off..off + slen].copy_from_slice(&src[s0..s0 + slen]);
-                    off += slen;
-                    updated_count += 1;
-                    self.obs_known[know_base + id] = 1;
+            let mut vacated_written = 0u8;
+            for &vid in &sel.vacated_ids[..sel.vacated_count] {
+                if off < self.out_buf.len() {
+                    self.out_buf[off] = vid;
+                    off += 1;
+                    vacated_written = vacated_written.saturating_add(1);
                 }
             }
 
-            for &did in distant_ids.iter().take(distant_count) {
+            let mut distant_written = 0u8;
+            for &did in &sel.distant_ids[..sel.distant_count] {
                 if off < self.out_buf.len() {
                     self.out_buf[off] = did;
                     off += 1;
+                    distant_written = distant_written.saturating_add(1);
                 }
             }
 
             let mut ev_count = 0u16;
-            for ev in state.events.iter() {
-                if ev_count as usize >= MAX_EVENTS_PER_FRAME || off + 24 >= self.out_buf.len() {
+            for &ev_idx in &sel.event_indices[..sel.event_count] {
+                let ev = &state.events[ev_idx as usize];
+                let scoped_sniper = is_scoped_sniper_shot(ev);
+                let is_fracture = ev.kind == EV_FRACTURE;
+                let need = 23 + if is_fracture { 4 } else { 0 } + if scoped_sniper { 12 } else { 0 };
+                if off + need >= self.out_buf.len() {
                     break;
-                }
-                let touches = ev.id as usize == obs || ev.target == obs as i8;
-                let dx = ev.x - ox;
-                let dy = ev.y - oy;
-                let dz = ev.z - oz;
-                if !touches && ev.kind != 13 && dx * dx + dy * dy + dz * dz > EVENT_R2 {
-                    continue;
                 }
                 self.out_buf[off] = ev.kind;
                 off += 1;
-                let mask: u16 = 0x001f;
+                let mut mask: u16 = 0x001f;
+                if is_fracture {
+                    mask |= 1 << 5; // amount
+                }
+                if scoped_sniper {
+                    mask |= (1 << 7) | (1 << 8) | (1 << 12); // weapon, hand, scoped
+                }
                 self.out_buf[off..off + 2].copy_from_slice(&mask.to_le_bytes());
                 off += 2;
                 self.out_buf[off..off + 4].copy_from_slice(&(ev.id as i32).to_le_bytes());
@@ -402,6 +368,19 @@ impl Sgf4Encoder {
                 off += 4;
                 self.out_buf[off..off + 4].copy_from_slice(&ev.z.to_bits().to_le_bytes());
                 off += 4;
+                if is_fracture {
+                    let amt_i32 = ev.amount as i32;
+                    self.out_buf[off..off + 4].copy_from_slice(&amt_i32.to_le_bytes());
+                    off += 4;
+                }
+                if scoped_sniper {
+                    self.out_buf[off..off + 4].copy_from_slice(&(ev.weapon as i32).to_le_bytes());
+                    off += 4;
+                    self.out_buf[off..off + 4].copy_from_slice(&SNIPER_WIRE_HAND.to_le_bytes());
+                    off += 4;
+                    self.out_buf[off..off + 4].copy_from_slice(&1i32.to_le_bytes());
+                    off += 4;
+                }
                 ev_count += 1;
             }
 
@@ -444,8 +423,8 @@ impl Sgf4Encoder {
             h[17] = MAX_SEATS as u8;
             h[18] = active_count as u8;
             h[19] = updated_count;
-            h[20] = 0;
-            h[21] = distant_count as u8;
+            h[20] = vacated_written;
+            h[21] = distant_written;
             h[22..24].copy_from_slice(&ev_count.to_le_bytes());
             h[24..26].copy_from_slice(&dmg_pairs.to_le_bytes());
 
@@ -462,6 +441,38 @@ impl Sgf4Encoder {
         self.total_bytes_last_tick = cursor;
         self.checksum_last_tick = checksum;
         (cursor, checksum)
+    }
+    /// Stateful observer-scoped `QDL1` encoder sharing `Sgf4Encoder`'s canonical
+    /// per-observer AOI state (`obs_known`, `obs_last_sent`, `obs_full_sync`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode_quic_delta_aoi_for_observer(
+        &mut self,
+        state: &RoomState,
+        observer_seat: usize,
+        baseline: Option<&[QuicPilotState; MAX_SEATS]>,
+        base_tick: u32,
+        subtick_frac: u8,
+        max_bytes: usize,
+        dst: &mut [u8],
+    ) -> usize {
+        if observer_seat >= MAX_SEATS {
+            return 0;
+        }
+        let keyframe = baseline.is_none() || base_tick == 0 || self.obs_full_sync[observer_seat] != 0;
+        self.obs_full_sync[observer_seat] = 0;
+        let know_base = observer_seat * MAX_SEATS;
+        encode_quic_delta_aoi_with_state(
+            state,
+            observer_seat,
+            baseline,
+            base_tick,
+            subtick_frac,
+            max_bytes,
+            keyframe,
+            &mut self.obs_known[know_base..know_base + MAX_SEATS],
+            &mut self.obs_last_sent[know_base..know_base + MAX_SEATS],
+            dst,
+        )
     }
 }
 
@@ -555,6 +566,90 @@ pub struct QuicDeltaHeader {
     pub event_count: u8,
 }
 
+/// Exact encoded byte size for a single pilot's `QDL1` XOR delta record.
+#[inline(always)]
+fn pilot_delta_encoded_bytes(fmask: u16) -> usize {
+    let mut n = 2usize; // u16 field mask
+    if (fmask & (1 << 0)) != 0 { n += 4; }
+    if (fmask & (1 << 1)) != 0 { n += 4; }
+    if (fmask & (1 << 2)) != 0 { n += 4; }
+    if (fmask & (1 << 3)) != 0 { n += 2; }
+    if (fmask & (1 << 4)) != 0 { n += 2; }
+    if (fmask & (1 << 5)) != 0 { n += 2; }
+    if (fmask & (1 << 6)) != 0 { n += 2; }
+    if (fmask & (1 << 7)) != 0 { n += 2; }
+    if (fmask & (1 << 8)) != 0 { n += 2; }
+    if (fmask & (1 << 9)) != 0 { n += 2; }
+    if (fmask & (1 << 10)) != 0 { n += 1; }
+    if (fmask & (1 << 11)) != 0 { n += 1; }
+    if (fmask & (1 << 12)) != 0 { n += 2; }
+    n
+}
+
+#[inline(always)]
+fn write_pilot_delta_fields(
+    dst: &mut [u8],
+    off: &mut usize,
+    fmask: u16,
+    curr: QuicPilotState,
+    base: QuicPilotState,
+) {
+    dst[*off..*off + 2].copy_from_slice(&fmask.to_le_bytes());
+    *off += 2;
+    if (fmask & (1 << 0)) != 0 {
+        dst[*off..*off + 4].copy_from_slice(&(curr.x_mm ^ base.x_mm).to_le_bytes());
+        *off += 4;
+    }
+    if (fmask & (1 << 1)) != 0 {
+        dst[*off..*off + 4].copy_from_slice(&(curr.y_mm ^ base.y_mm).to_le_bytes());
+        *off += 4;
+    }
+    if (fmask & (1 << 2)) != 0 {
+        dst[*off..*off + 4].copy_from_slice(&(curr.z_mm ^ base.z_mm).to_le_bytes());
+        *off += 4;
+    }
+    if (fmask & (1 << 3)) != 0 {
+        dst[*off..*off + 2].copy_from_slice(&(curr.vx_cms ^ base.vx_cms).to_le_bytes());
+        *off += 2;
+    }
+    if (fmask & (1 << 4)) != 0 {
+        dst[*off..*off + 2].copy_from_slice(&(curr.vy_cms ^ base.vy_cms).to_le_bytes());
+        *off += 2;
+    }
+    if (fmask & (1 << 5)) != 0 {
+        dst[*off..*off + 2].copy_from_slice(&(curr.vz_cms ^ base.vz_cms).to_le_bytes());
+        *off += 2;
+    }
+    if (fmask & (1 << 6)) != 0 {
+        dst[*off..*off + 2].copy_from_slice(&(curr.yaw_q ^ base.yaw_q).to_le_bytes());
+        *off += 2;
+    }
+    if (fmask & (1 << 7)) != 0 {
+        dst[*off..*off + 2].copy_from_slice(&(curr.pitch_q ^ base.pitch_q).to_le_bytes());
+        *off += 2;
+    }
+    if (fmask & (1 << 8)) != 0 {
+        dst[*off..*off + 2].copy_from_slice(&(curr.hp_q ^ base.hp_q).to_le_bytes());
+        *off += 2;
+    }
+    if (fmask & (1 << 9)) != 0 {
+        dst[*off..*off + 2].copy_from_slice(&(curr.shield_q ^ base.shield_q).to_le_bytes());
+        *off += 2;
+    }
+    if (fmask & (1 << 10)) != 0 {
+        dst[*off] = curr.boost_q ^ base.boost_q;
+        *off += 1;
+    }
+    if (fmask & (1 << 11)) != 0 {
+        dst[*off] = curr.ammo_q ^ base.ammo_q;
+        *off += 1;
+    }
+    if (fmask & (1 << 12)) != 0 {
+        dst[*off..*off + 2].copy_from_slice(&(curr.state_bits ^ base.state_bits).to_le_bytes());
+        *off += 2;
+    }
+}
+
 /// Encode a single unreliable QUIC datagram (`QDL1`) using per-client acked baseline
 /// XOR + 128-bit seat bitmask delta encoding. Zero heap allocations.
 /// Pass `baseline = None` (or `base_tick = 0`) to emit a keyframe.
@@ -588,65 +683,12 @@ pub fn encode_quic_delta(
         if fmask == 0 {
             continue;
         }
-        // Worst-case size for one pilot delta: 2 + 3*4 + 5*2 + 2*2 + 2*1 + 2 = 32 bytes.
-        if off + 32 > dst.len() {
+        let need = pilot_delta_encoded_bytes(fmask);
+        if off + need > dst.len() {
             break;
         }
         seat_mask[seat >> 3] |= 1u8 << (seat & 7);
-        dst[off..off + 2].copy_from_slice(&fmask.to_le_bytes());
-        off += 2;
-        if (fmask & (1 << 0)) != 0 {
-            dst[off..off + 4].copy_from_slice(&(curr.x_mm ^ base.x_mm).to_le_bytes());
-            off += 4;
-        }
-        if (fmask & (1 << 1)) != 0 {
-            dst[off..off + 4].copy_from_slice(&(curr.y_mm ^ base.y_mm).to_le_bytes());
-            off += 4;
-        }
-        if (fmask & (1 << 2)) != 0 {
-            dst[off..off + 4].copy_from_slice(&(curr.z_mm ^ base.z_mm).to_le_bytes());
-            off += 4;
-        }
-        if (fmask & (1 << 3)) != 0 {
-            dst[off..off + 2].copy_from_slice(&(curr.vx_cms ^ base.vx_cms).to_le_bytes());
-            off += 2;
-        }
-        if (fmask & (1 << 4)) != 0 {
-            dst[off..off + 2].copy_from_slice(&(curr.vy_cms ^ base.vy_cms).to_le_bytes());
-            off += 2;
-        }
-        if (fmask & (1 << 5)) != 0 {
-            dst[off..off + 2].copy_from_slice(&(curr.vz_cms ^ base.vz_cms).to_le_bytes());
-            off += 2;
-        }
-        if (fmask & (1 << 6)) != 0 {
-            dst[off..off + 2].copy_from_slice(&(curr.yaw_q ^ base.yaw_q).to_le_bytes());
-            off += 2;
-        }
-        if (fmask & (1 << 7)) != 0 {
-            dst[off..off + 2].copy_from_slice(&(curr.pitch_q ^ base.pitch_q).to_le_bytes());
-            off += 2;
-        }
-        if (fmask & (1 << 8)) != 0 {
-            dst[off..off + 2].copy_from_slice(&(curr.hp_q ^ base.hp_q).to_le_bytes());
-            off += 2;
-        }
-        if (fmask & (1 << 9)) != 0 {
-            dst[off..off + 2].copy_from_slice(&(curr.shield_q ^ base.shield_q).to_le_bytes());
-            off += 2;
-        }
-        if (fmask & (1 << 10)) != 0 {
-            dst[off] = curr.boost_q ^ base.boost_q;
-            off += 1;
-        }
-        if (fmask & (1 << 11)) != 0 {
-            dst[off] = curr.ammo_q ^ base.ammo_q;
-            off += 1;
-        }
-        if (fmask & (1 << 12)) != 0 {
-            dst[off..off + 2].copy_from_slice(&(curr.state_bits ^ base.state_bits).to_le_bytes());
-            off += 2;
-        }
+        write_pilot_delta_fields(dst, &mut off, fmask, curr, base);
         changed_pilots = changed_pilots.saturating_add(1);
     }
 
@@ -661,6 +703,143 @@ pub fn encode_quic_delta(
     dst[19] = 0;
     dst[20..36].copy_from_slice(&seat_mask);
     off
+}
+
+/// Recommended `QDL1` datagram budget (bytes) to stay safely below QUIC MTU/cwnd
+/// collapse knees in 100-player rooms under 2-5% wireless packet loss.
+pub const QDL1_AOI_BUDGET_BYTES: usize = 580;
+
+/// Observer-scoped, AOI-prioritized `QDL1` datagram encoder (zero heap allocations,
+/// 100% wire-compatible with `decode_quic_delta`), sharing the canonical `sim_core::aoi`
+/// ruleset (`95/240/490/520/900u`, sniper cone `0.84`/`0.985`, threat promotion,
+/// staleness rotation, `MAX_NEAR=14`, `MAX_MID=8`, `MAX_FAR=5`).
+///
+/// Guarantees:
+/// 1. `observer_seat` is ALWAYS encoded first when changed (never starved by lower seat IDs).
+/// 2. Remote pilots follow the exact same canonical priority & cadence as `SGF4`.
+/// 3. Total output never exceeds `max_bytes.min(dst.len())` (e.g. `QDL1_AOI_BUDGET_BYTES`),
+///    and selected seats are emitted in ascending seat order to match `seat_mask`.
+#[allow(clippy::too_many_arguments)]
+pub fn encode_quic_delta_aoi_with_state(
+    state: &RoomState,
+    observer_seat: usize,
+    baseline: Option<&[QuicPilotState; MAX_SEATS]>,
+    base_tick: u32,
+    subtick_frac: u8,
+    max_bytes: usize,
+    keyframe: bool,
+    obs_known: &mut [u8],
+    obs_last_sent: &mut [i32],
+    dst: &mut [u8],
+) -> usize {
+    let budget = dst.len().min(max_bytes);
+    if budget < 36 || observer_seat >= MAX_SEATS {
+        return 0;
+    }
+    let zero_base = QuicPilotState::default();
+    let mut sel = AoiSelection::new();
+    select_for_observer(state, observer_seat, keyframe, obs_known, obs_last_sent, &mut sel);
+    commit_vacated_and_distant(keyframe, observer_seat, &sel, obs_known, obs_last_sent);
+
+    let mut currs = [QuicPilotState::default(); MAX_SEATS];
+    let mut bases = [QuicPilotState::default(); MAX_SEATS];
+    let mut fmasks = [0u16; MAX_SEATS];
+    let mut selected = [false; MAX_SEATS];
+    let mut used = 36usize;
+
+    // Pack candidates in canonical AOI priority order (self -> threats -> re-enter/near ->
+    // rotated near -> mid/outer-cone -> far). Unchanged seats (fmask == 0) still mark as
+    // active/fresh since the baseline already matches them.
+    for &raw_id in sel.emit_ids.iter().take(sel.emit_count) {
+        let seat = raw_id as usize;
+        if state.occupied[seat] == 0 {
+            continue;
+        }
+        let curr = QuicPilotState::from_room(state, seat);
+        let base = if keyframe {
+            zero_base
+        } else {
+            baseline.map(|b| b[seat]).unwrap_or(zero_base)
+        };
+        let fmask = curr.field_xor_mask(base);
+        if fmask == 0 {
+            commit_emitted(seat, state.tick, obs_known, obs_last_sent);
+            continue;
+        }
+        let need = pilot_delta_encoded_bytes(fmask);
+        if used + need > budget {
+            break;
+        }
+        currs[seat] = curr;
+        bases[seat] = base;
+        fmasks[seat] = fmask;
+        selected[seat] = true;
+        used += need;
+        commit_emitted(seat, state.tick, obs_known, obs_last_sent);
+    }
+
+    // Emit selected seats in ascending seat order to match `seat_mask` decoding.
+    let mut seat_mask = [0u8; 16];
+    let mut off = 36usize;
+    let mut changed_pilots = 0u8;
+    for seat in 0..MAX_SEATS {
+        if !selected[seat] {
+            continue;
+        }
+        seat_mask[seat >> 3] |= 1u8 << (seat & 7);
+        write_pilot_delta_fields(dst, &mut off, fmasks[seat], currs[seat], bases[seat]);
+        changed_pilots = changed_pilots.saturating_add(1);
+    }
+
+    let flags = if keyframe { QUIC_DELTA_FLAG_KEYFRAME } else { 0 };
+    dst[0..4].copy_from_slice(&QUIC_DELTA_MAGIC.to_le_bytes());
+    dst[4..8].copy_from_slice(&state.tick.to_le_bytes());
+    dst[8..12].copy_from_slice(&(if keyframe { 0 } else { base_tick }).to_le_bytes());
+    dst[12..16].copy_from_slice(&state.time.to_bits().to_le_bytes());
+    dst[16] = flags;
+    dst[17] = subtick_frac;
+    dst[18] = changed_pilots;
+    dst[19] = 0;
+    dst[20..36].copy_from_slice(&seat_mask);
+    off
+}
+
+/// Stateless convenience wrapper around `encode_quic_delta_aoi_with_state` sharing the
+/// exact same canonical `sim_core::aoi` selector. Stateful servers should prefer
+/// `Sgf4Encoder::encode_quic_delta_aoi_for_observer` to preserve `490u` hysteresis and
+/// staleness rotation across ticks.
+pub fn encode_quic_delta_aoi(
+    state: &RoomState,
+    observer_seat: usize,
+    baseline: Option<&[QuicPilotState; MAX_SEATS]>,
+    base_tick: u32,
+    subtick_frac: u8,
+    max_bytes: usize,
+    dst: &mut [u8],
+) -> usize {
+    let keyframe = baseline.is_none() || base_tick == 0;
+    let mut known = if keyframe {
+        [STATE_VACANT; MAX_SEATS]
+    } else {
+        [STATE_ACTIVE; MAX_SEATS]
+    };
+    let mut last_sent = if keyframe {
+        [INITIAL_LAST_SENT; MAX_SEATS]
+    } else {
+        [(state.tick as i32).saturating_sub(1); MAX_SEATS]
+    };
+    encode_quic_delta_aoi_with_state(
+        state,
+        observer_seat,
+        baseline,
+        base_tick,
+        subtick_frac,
+        max_bytes,
+        keyframe,
+        &mut known,
+        &mut last_sent,
+        dst,
+    )
 }
 
 /// Decode a `QDL1` XOR/bitmask datagram into `out` against `baseline`.
@@ -686,10 +865,8 @@ pub fn decode_quic_delta(
     let keyframe = (flags & QUIC_DELTA_FLAG_KEYFRAME) != 0 || base_tick == 0;
     if keyframe {
         out.fill(QuicPilotState::default());
-    } else if let Some(b) = baseline {
-        *out = *b;
     } else {
-        return None;
+        *out = *(baseline?);
     }
 
     let mut off = 36usize;
@@ -798,8 +975,7 @@ pub fn encode_tower_wave_block(state: &RoomState, dst: &mut [u8]) -> usize {
     let mut off = 16usize;
     let mut tower_count = 0u8;
     let tn = (state.world.towers.active_count as usize).min(MAX_ACTIVE_TOWERS);
-    for i in 0..tn {
-        let t = &state.world.towers.slots[i];
+    for (i, t) in state.world.towers.slots.iter().enumerate().take(tn) {
         if !t.is_active() {
             continue;
         }
@@ -823,8 +999,7 @@ pub fn encode_tower_wave_block(state: &RoomState, dst: &mut [u8]) -> usize {
     }
 
     let mut wave_count = 0u8;
-    for i in 0..MAX_WAVE_RINGS {
-        let w = &state.waves.rings[i];
+    for (i, w) in state.waves.rings.iter().enumerate().take(MAX_WAVE_RINGS) {
         if !w.is_active() {
             continue;
         }
@@ -944,6 +1119,7 @@ pub fn decode_tower_wave_block(src: &[u8], state: &mut RoomState) -> Option<(u8,
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
     use world_core::WorldAsset;
@@ -997,6 +1173,45 @@ mod tests {
     }
 
     #[test]
+    fn quic_delta_aoi_100p_prioritizes_observer_and_nearest_within_budget() {
+        let world = WorldAsset::empty();
+        let mut room = RoomState::new(&world, 777);
+        room.tick = 6;
+        // Fill all 100 seats: seats 0..90 far away (2000m+), observer at seat 95,
+        // and nearby enemy at seat 96 right next to observer.
+        for s in 0..MAX_SEATS {
+            room.join_seat(s, (s & 1) as u8, 0, (s % 4) as u16);
+            if s == 95 {
+                room.x[s] = 100.0;
+                room.z[s] = 100.0;
+            } else if s == 96 {
+                room.x[s] = 105.0;
+                room.z[s] = 100.0;
+            } else if s >= 90 {
+                room.x[s] = 100.0 + ((s - 89) as f32) * 10.0;
+                room.z[s] = 100.0;
+            } else {
+                // Distant pilots (>520u = >2.6km away) must be culled by AOI.
+                room.x[s] = 900.0 + (s as f32) * 5.0;
+                room.z[s] = 900.0;
+            }
+        }
+
+        let mut buf = [0u8; 1200];
+        let n = encode_quic_delta_aoi(&room, 95, None, 0, 0, QDL1_AOI_BUDGET_BYTES, &mut buf);
+        assert!(n > 36 && n <= QDL1_AOI_BUDGET_BYTES, "len {} must stay <= {}", n, QDL1_AOI_BUDGET_BYTES);
+
+        let mut decoded = [QuicPilotState::default(); MAX_SEATS];
+        let hdr = decode_quic_delta(&buf[..n], None, &mut decoded).unwrap();
+        assert_eq!(hdr.tick, 6);
+        // Observer (seat 95) and nearest threat (seat 96) MUST both be present and exact!
+        assert_eq!(decoded[95], QuicPilotState::from_room(&room, 95));
+        assert_eq!(decoded[96], QuicPilotState::from_room(&room, 96));
+        // Distant seat 0 (>2.6km away) must NOT consume datagram budget.
+        assert_eq!(decoded[0], QuicPilotState::default());
+    }
+
+    #[test]
     fn twv1_tower_and_harbour_wave_roundtrip() {
         use world_core::towers::q16_from_f32;
         use crate::harbour::WAVE_FLAG_TOWER;
@@ -1019,5 +1234,208 @@ mod tests {
         assert_eq!(dst.world.towers.slots[0].tower_id, 7);
         assert_eq!(dst.world.towers.slots[0].col_hp, src.world.towers.slots[0].col_hp);
         assert_eq!(dst.waves.rings[0], src.waves.rings[0]);
+    }
+
+    type Sgf4EventRow = (u8, u16, i32, i32, i32, i32, i32);
+    type Sgf4Summary = (Vec<u8>, Vec<u8>, Vec<u8>, Vec<Sgf4EventRow>);
+
+    /// Minimal SGF4 frame reader for verifying encoded seat IDs, distant IDs, and events.
+    fn parse_sgf4_summary(buf: &[u8]) -> Sgf4Summary {
+        assert!(buf.len() >= 26);
+        assert_eq!(u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]), BINARY_OW_MAGIC);
+        let updated_n = buf[19] as usize;
+        let vacated_n = buf[20] as usize;
+        let distant_n = buf[21] as usize;
+        let ev_n = u16::from_le_bytes([buf[22], buf[23]]) as usize;
+        let mut off = 26usize;
+        let mut updated = Vec::new();
+        for _ in 0..updated_n {
+            let id = buf[off];
+            updated.push(id);
+            let sf = buf[off + 3];
+            let lo = u32::from_le_bytes([buf[off + 6], buf[off + 7], buf[off + 8], buf[off + 9]]);
+            let hi = u16::from_le_bytes([buf[off + 10], buf[off + 11]]);
+            off += 12;
+            for k in 0..22 {
+                let tag = if k < 16 { (lo >> (k * 2)) & 3 } else { ((hi >> ((k - 16) * 2)) & 3) as u32 };
+                off += match tag {
+                    TAG_U16 | TAG_M16 => 2,
+                    TAG_F32 => 4,
+                    _ => 0,
+                };
+            }
+            if (sf & 32) != 0 {
+                let nlen = buf[off] as usize;
+                off += 1 + nlen;
+            }
+            if (sf & 128) != 0 {
+                off += 2;
+            }
+        }
+        let vacated = buf[off..off + vacated_n].to_vec();
+        off += vacated_n;
+        let distant = buf[off..off + distant_n].to_vec();
+        off += distant_n;
+        let mut events = Vec::new();
+        for _ in 0..ev_n {
+            let kind = buf[off];
+            let mask = u16::from_le_bytes([buf[off + 1], buf[off + 2]]);
+            off += 3;
+            let mut ev_id = -1i32;
+            let mut weapon = -1i32;
+            let mut hand = -1i32;
+            let mut scoped = 0i32;
+            let mut amount = -1i32;
+            for k in 0..14 {
+                if (mask & (1 << k)) == 0 {
+                    continue;
+                }
+                let val_i32 = i32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]]);
+                off += 4;
+                match k {
+                    0 => ev_id = val_i32,
+                    5 => amount = val_i32,
+                    7 => weapon = val_i32,
+                    8 => hand = val_i32,
+                    12 => scoped = val_i32,
+                    _ => {}
+                }
+            }
+            events.push((kind, mask, ev_id, weapon, hand, scoped, amount));
+        }
+        (updated, vacated, distant, events)
+    }
+
+    #[test]
+    fn sgf4_and_qdl1_sniper_cone_700u_global_shot_and_distance_sorting() {
+        use crate::SimEvent;
+        use crate::{EV_FRACTURE, EV_SHOT};
+
+        let world = WorldAsset::empty();
+        let mut room = RoomState::new(&world, 12345);
+        let mut enc = Sgf4Encoder::new();
+
+        // Shooter at (0, 90, 350) aiming along -Z (yaw = 0, pitch = 0) with Weapon 5 scoped.
+        room.join_seat(0, 0, 0, 0);
+        room.x[0] = 0.0;
+        room.y[0] = 90.0;
+        room.z[0] = 350.0;
+        room.yaw[0] = 0.0;
+        room.pitch[0] = 0.0;
+        room.weapon[0] = 5;
+        room.scoping[0] = 1;
+
+        // Victim 700u away directly in shooter's inner reticle cone (cos = 1.0 >= 0.985).
+        room.join_seat(1, 1, 0, 0);
+        room.x[1] = 0.0;
+        room.y[1] = 90.0;
+        room.z[1] = -350.0;
+
+        // Distant harbour bystander (460u from impact, >460u from shooter).
+        room.join_seat(2, 1, 0, 0);
+        room.x[2] = 300.0;
+        room.y[2] = 90.0;
+        room.z[2] = 0.0;
+
+        room.tick = 1;
+        room.events.push(SimEvent {
+            kind: EV_SHOT,
+            id: 0,
+            target: 1,
+            weapon: 5,
+            flags: 4, // scoped
+            x: 0.0,
+            y: 91.6,
+            z: -350.0,
+            amount: 210.0,
+            combo: 0,
+        });
+        // Distant collapse cue (amount = 0) 850u away in XZ reaches bystander globally.
+        room.events.push(SimEvent {
+            kind: EV_FRACTURE,
+            id: 1,
+            target: -1,
+            weapon: 0,
+            flags: 0,
+            x: 300.0,
+            y: 20.0,
+            z: -850.0,
+            amount: 0.0,
+            combo: 0,
+        });
+
+        enc.encode_all_observers(&room);
+
+        // Sniper (seat 0) sees 700u victim (seat 1) as active, NOT distant.
+        let s0 = &enc.out_buf[enc.out_offsets[0] as usize..(enc.out_offsets[0] + enc.out_lens[0]) as usize];
+        let (u0, _, d0, _) = parse_sgf4_summary(s0);
+        assert!(u0.contains(&1), "scoping sniper must see 700u inner-cone target");
+        assert!(!d0.contains(&1));
+
+        // Bystander (seat 2) receives global scoped sniper shot WITH weapon=5, hand=3, scoped=1
+        // AND secondary collapse fracture (amount == 0) at 850u.
+        let s2 = &enc.out_buf[enc.out_offsets[2] as usize..(enc.out_offsets[2] + enc.out_lens[2]) as usize];
+        let (u2, _, _, ev2) = parse_sgf4_summary(s2);
+        assert!(ev2.iter().any(|&(k, _, id, w, h, sc, _)| k == EV_SHOT && id == 0 && w == 5 && h == 3 && sc == 1));
+        assert!(ev2.iter().any(|&(k, _, _, _, _, _, amt)| k == EV_FRACTURE && amt == 0));
+        assert!(u2.contains(&0), "scoped sniper shooter promoted as threat for bystander");
+
+        // On subsequent delta ticks (no events), victim stays synced at 60Hz while scoped!
+        room.events.clear();
+        for t in 2..=5u32 {
+            room.tick = t;
+            enc.encode_all_observers(&room);
+            let st = &enc.out_buf[enc.out_offsets[0] as usize..(enc.out_offsets[0] + enc.out_lens[0]) as usize];
+            let (ut, _, dt, _) = parse_sgf4_summary(st);
+            assert!(ut.contains(&1), "700u inner-cone target must stay 60Hz on tick {}", t);
+            assert!(!dt.contains(&1));
+        }
+
+        // Unscope -> victim at 700u is immediately culled into distant_ids!
+        room.scoping[0] = 0;
+        room.tick = 6;
+        enc.encode_all_observers(&room);
+        let su = &enc.out_buf[enc.out_offsets[0] as usize..(enc.out_offsets[0] + enc.out_lens[0]) as usize];
+        let (uu, _, du, _) = parse_sgf4_summary(su);
+        assert!(!uu.contains(&1));
+        assert!(du.contains(&1), "700u target must cull when unscoped");
+
+        // Verify QDL1 parity: 700u inner-cone target synced when scoped, culled when unscoped.
+        room.scoping[0] = 1;
+        let mut qenc = Sgf4Encoder::new();
+        let mut qbuf = [0u8; 1200];
+        let mut decoded = [QuicPilotState::default(); MAX_SEATS];
+        let qn1 = qenc.encode_quic_delta_aoi_for_observer(&room, 0, None, 0, 0, QDL1_AOI_BUDGET_BYTES, &mut qbuf);
+        assert!(qn1 <= QDL1_AOI_BUDGET_BYTES);
+        decode_quic_delta(&qbuf[..qn1], None, &mut decoded).unwrap();
+        assert_eq!(decoded[1], QuicPilotState::from_room(&room, 1), "QDL1 must include 700u target when scoped");
+
+        room.scoping[0] = 0;
+        let mut qenc2 = Sgf4Encoder::new();
+        let qn2 = qenc2.encode_quic_delta_aoi_for_observer(&room, 0, None, 0, 0, QDL1_AOI_BUDGET_BYTES, &mut qbuf);
+        decode_quic_delta(&qbuf[..qn2], None, &mut decoded).unwrap();
+        assert_eq!(decoded[1], QuicPilotState::default(), "QDL1 must cull 700u target when unscoped");
+
+        // Verify SGF4 distance sorting: seats 0..20 at 90u must NOT beat seat 95 at 5u from observer 96.
+        let mut room2 = RoomState::new(&world, 999);
+        let mut enc2 = Sgf4Encoder::new();
+        room2.join_seat(96, 0, 0, 0);
+        room2.x[96] = 0.0;
+        room2.z[96] = 0.0;
+        room2.join_seat(95, 1, 0, 0);
+        room2.x[95] = 5.0;
+        room2.z[95] = 0.0;
+        for s in 0..20 {
+            room2.join_seat(s, 1, 0, 0);
+            room2.x[s] = 90.0;
+            room2.z[s] = (s as f32) * 0.1;
+        }
+        room2.tick = 1;
+        enc2.encode_all_observers(&room2); // full sync
+        room2.tick = 2;
+        enc2.encode_all_observers(&room2); // steady-state MAX_NEAR_60HZ = 14
+        let sf = &enc2.out_buf[enc2.out_offsets[96] as usize..(enc2.out_offsets[96] + enc2.out_lens[96]) as usize];
+        let (uf, _, _, _) = parse_sgf4_summary(sf);
+        assert!(uf.contains(&95), "closest seat 95 (5u) must always beat farther low-ID seats 0..19 (90u)");
     }
 }
