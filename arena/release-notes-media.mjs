@@ -7,6 +7,91 @@ import { normalizeLocale } from './locale.mjs'
 const M = file => `/updates-media/${file}`
 
 export const RELEASE_MEDIA = Object.freeze({
+  '2026-12-26-spatial-dock-hangar-8modes-v147': Object.freeze([
+    {
+      id: 'v147-hangar-redesign',
+      kind: 'compare',
+      leftSrc: M('v147-hangar-before.webp'),
+      rightSrc: M('v147-hangar-after.webp'),
+      tag: {
+        en: 'FLOATING DOCK HANGAR · ZERO FEATURES CUT',
+        'zh-HK': '全新懸浮機庫 Dock · 零刪減全功能',
+        'zh-TW': '全新懸浮機庫 Dock · 零刪減全功能',
+        'zh-CN': '全新悬浮机库 Dock · 零删减全功能',
+        ja: '新フローティングドック・全機能搭載',
+        ko: '새 플로팅 독 격납고 · 전 기능 유지',
+        th: 'โรงเก็บด็อกลอยโฉมใหม่ · ครบทุกฟีเจอร์'
+      },
+      title: {
+        en: 'Centered 3D Mobile Suit Showcase & Compact Translucent Bottom Dock',
+        'zh-HK': '突擊自由維港置中展示與極簡懸浮控制台',
+        'zh-TW': '攻擊自由維港置中展示與極簡懸浮控制台',
+        'zh-CN': '强袭自由维港居中展示与极简悬浮控制台',
+        ja: '中央3D機体展示＆スリムな透過フローティングドック',
+        ko: '중앙 3D 기체 전시 및 컴팩트 플로팅 독',
+        th: 'โชว์หุ่น 3D กลางอ่าวพร้อมแถบควบคุมลอยแบบมินิมอล'
+      },
+      leftLabel: {
+        en: 'Before · Dense Side Wall',
+        'zh-HK': '更新前 · 厚重左側按鈕牆',
+        'zh-TW': '更新前 · 厚重左側按鈕牆',
+        'zh-CN': '更新前 · 厚重左侧按钮墙',
+        ja: '更新前 · 左側ボタン密集表示',
+        ko: '업데이트 전 · 좌측 버튼 밀집 UI',
+        th: 'ก่อนอัปเดต · แถบปุ่มด้านซ้ายแน่น'
+      },
+      rightLabel: {
+        en: 'After · Floating Dock + 3D Studio Pill',
+        'zh-HK': '更新後 · 全景機體＋懸浮 Dock',
+        'zh-TW': '更新後 · 全景機體＋懸浮 Dock',
+        'zh-CN': '更新后 · 全景机体＋悬浮 Dock',
+        ja: '更新後 · 中央展示＋フローティングドック',
+        ko: '업데이트 후 · 중앙 전시 + 플로팅 독',
+        th: 'หลังอัปเดต · โชว์หุ่นกลางจอ + ด็อกลอย'
+      },
+      caption: {
+        en: 'Every core control — 4 suits, 3 roles + kit stats, 8-mode switcher, live Game Lobby strip, friend rooms, solo modes, replays, and fullscreen install — now sits cleanly inside one bottom dock while opening up the Victoria Harbour 3D view.',
+        'zh-HK': '保留 4 部機體、3 定位技能、8 模式切換、實時遊戲大廳人數、朋友房、單人練習與重播等全部功能，同時將超過八成畫面還原畀維多利亞港 3D 高達主角。',
+        'zh-TW': '保留 4 部機體、3 定位技能、8 模式切換、即時遊戲大廳人數、朋友房、單人練習與重播等全部功能，同時將超過八成畫面還原給維多利亞港 3D 鋼彈主角。',
+        'zh-CN': '保留 4 部机体、3 定位技能、8 模式切换、实时游戏大厅人数、朋友房、单人练习与重播等全部功能，同时将超过八成画面还原给维多利亚港 3D 高达主角。',
+        ja: '4機体・3ロール性能・8モード切替・リアルタイムロビー・フレンド部屋・ソロ練習・リプレイなど全機能を1つの下部ドックに集約し、ビクトリア・ハーバーの3D展示を大きく開放しました。',
+        ko: '4종 기체, 3종 역할·스킬, 8모드 전환, 실시간 게임 로비, 친구 방, 솔로 연습, 리플레이까지 모든 기능을 하나의 하단 독에 담아 빅토리아 하버 3D 시야를 넓혔습니다.',
+        th: 'รวมทุกการควบคุมทั้ง 4 หุ่น 3 บทบาท ตัวเลือก 8 โหมด ล็อบบี้สด ห้องเพื่อน โหมดเดี่ยว และรีเพลย์ไว้ในด็อกด้านล่างอย่างเป็นระเบียบ พร้อมเปิดมุมมอง 3D เต็มตา'
+      }
+    },
+    {
+      id: 'v147-8modes-picker',
+      kind: 'single',
+      src: M('v147-8modes-picker.webp'),
+      tag: {
+        en: '8 WAYS TO PLAY · INSTANT DIFF COMPARISON',
+        'zh-HK': '8 種玩法視覺卡片 · 一眼分清差異',
+        'zh-TW': '8 種玩法視覺卡片 · 一眼分清差異',
+        'zh-CN': '8 种玩法视觉卡片 · 一眼分清差异',
+        ja: '全8モード比較カード・カテゴリ別表示',
+        ko: '8종 모드 비주얼 카드 · 차이점 한눈에 비교',
+        th: 'การ์ดเลือก 8 โหมด · เทียบกติกาได้ทันที'
+      },
+      title: {
+        en: '8-Mode Discovery Grid with Category Filters & Mobile Camera Clearance Fix',
+        'zh-HK': '分類篩選 8 模式卡片牆與手機/平板機庫鏡頭防遮擋修復',
+        'zh-TW': '分類篩選 8 模式卡片牆與手機/平板機庫鏡頭防遮擋修復',
+        'zh-CN': '分类筛选 8 模式卡片墙与手机/平板机库镜头防遮挡修复',
+        ja: 'カテゴリ絞り込み8モード選択画面＆モバイル視点クリアランス修正',
+        ko: '카테고리 필터 8모드 선택 화면 및 모바일 카메라 가림 수정',
+        th: 'ตารางเลือก 8 โหมดพร้อมแท็บกรอง และแก้ปัญหากล้องมือถือถูกบัง'
+      },
+      caption: {
+        en: 'Compare Open World PvP, Peaceful Sightseeing, three 5v5 Arena modes, and three instant Solo modes side by side with clear pilot count, combat, login, and AI fill tags — while portrait phones and 4:3 tablets now stay strictly clear of deck cargo stacks.',
+        'zh-HK': '一頁並列百人混戰、純和平遊覽、三款 5v5 競技同三款免登入單人模式，標清人數、互攻、免登入與 AI 補位；手機直度同平板機庫鏡頭亦徹底避開甲板貨櫃遮擋。',
+        'zh-TW': '一頁並列百人混戰、純和平遊覽、三款 5v5 競技與三款免登入單人模式，標清人數、互攻、免登入與 AI 補位；手機直立與平板機庫鏡頭也徹底避開甲板貨櫃遮擋。',
+        'zh-CN': '一页并列百人混战、纯和平游览、三款 5v5 竞技与三款免登录单人模式，标清人数、互攻、免登录与 AI 补位；手机竖屏与平板机库镜头也彻底避开甲板货柜遮挡。',
+        ja: '100人PvP・平和飛行・5v5対戦3種・ソロ3種を人数・PvP有無・ログイン不要・AI補完タグ付きで一覧比較。縦長スマホや4:3タブレットのコンテナ遮蔽も解消しました。',
+        ko: '100인 PvP, 평화 비행, 5v5 3종, 솔로 3종을 인원·전투·로그인·AI 보충 태그로 나란히 비교하며, 세로 스마트폰과 4:3 태블릿의 컨테이너 가림도 완전히 제거했습니다.',
+        th: 'เทียบโหมดโลกเปิด 100 คน ศึกทีม 5v5 ทั้ง 3 แบบ และโหมดเดี่ยวทั้ง 3 แบบด้วยป้ายระบุจำนวนคนและกฎชัดเจน พร้อมแก้กล้องมือถือจอสูงและแท็บเล็ตไม่ให้ชนตู้คอนเทนเนอร์'
+      }
+    }
+  ]),
   '2026-12-26-sniper-optic-cone-safari-netcode-v146': Object.freeze([
     {
       id: 'v146-sniper-optic-cone',

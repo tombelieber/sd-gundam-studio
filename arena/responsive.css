@@ -224,3 +224,348 @@ footer{gap:8px}
  #callsign{padding:6px}
  #pilot{padding:0 8px}
 }
+
+/* =========================================================================
+   SPATIAL DOCK HANGAR (ZERO-FEATURE-CUT) + 8-MODE VISUAL DISCOVERY
+   ========================================================================= */
+#hangar{
+  display:flex!important;flex-direction:column!important;justify-content:flex-end!important;align-items:center!important;
+  padding:calc(62px + env(safe-area-inset-top)) 16px calc(44px + env(safe-area-inset-bottom))!important;
+  font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','PingFang HK',system-ui,sans-serif;
+}
+#shade{background:linear-gradient(180deg,rgba(4,9,16,.44) 0%,transparent 16%,transparent 52%,rgba(4,9,16,.78) 100%)!important}
+header{
+  background:none!important;border-bottom:0!important;box-shadow:none!important;
+  height:calc(56px + env(safe-area-inset-top))!important;padding:env(safe-area-inset-top) 18px 0!important;
+  gap:8px;
+}
+header::after{display:none!important}
+#home{
+  gap:6px;padding:0 13px 0 9px;min-height:36px;border-radius:999px;flex:none;
+  background:rgba(10,16,26,.52);border:1px solid rgba(255,255,255,.15);
+  -webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%);
+  font:650 12.5px/1 -apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang HK',sans-serif;
+  letter-spacing:.01em;color:rgba(244,249,255,.95);text-shadow:none;white-space:nowrap;
+}
+#home:hover{background:rgba(20,30,46,.74);border-color:rgba(255,255,255,.3);color:#fff}
+#home svg{width:20px;height:17px;margin:0;flex:none}
+#home .home-back{opacity:.78;font-weight:700}
+#home .home-short{display:none}
+
+.utility{gap:5px;min-width:0;flex-shrink:1}
+.utility button{
+  background:rgba(10,16,26,.52)!important;border:1px solid rgba(255,255,255,.15)!important;
+  box-shadow:none!important;border-radius:999px!important;
+  min-height:36px!important;min-width:36px!important;padding:0 10px!important;gap:5px!important;
+  font:600 12px/1 -apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang HK',sans-serif!important;
+  color:rgba(242,248,255,.9)!important;text-transform:none!important;letter-spacing:0!important;
+  -webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%);
+}
+.utility button:hover{background:rgba(24,34,50,.76)!important;border-color:rgba(255,255,255,.32)!important;color:#fff!important}
+.utility button svg{width:15px!important;height:15px!important;filter:none!important;flex:none}
+#whatsNew .wn-dot{top:6px!important;right:6px!important;width:7px!important;height:7px!important;background:#5ee8ff!important;box-shadow:0 0 8px #5ee8ff!important}
+#audio,#config{padding:0!important;width:36px!important}
+.guide-ico{display:none}
+
+.hangar-stage{
+  width:min(596px,calc(100vw - 24px));max-width:100%;
+  display:flex;flex-direction:column;align-items:center;gap:8px;
+  pointer-events:none;z-index:3;
+}
+
+#callsign{
+  position:static!important;transform:none!important;order:0!important;
+  background:none!important;clip-path:none!important;padding:0!important;margin:0!important;
+  width:100%!important;max-width:100%!important;
+  display:flex!important;flex-direction:column!important;align-items:center!important;text-align:center!important;
+  text-shadow:0 2px 18px rgba(0,0,0,.85);pointer-events:none;
+}
+.callsign-meta{display:inline-flex;align-items:center;gap:10px}
+.serial{font:650 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace!important;letter-spacing:.22em!important;color:rgba(255,255,255,.86)!important;text-shadow:0 1px 10px rgba(0,0,0,.95)}
+#drag{
+  display:inline-flex!important;align-items:center;gap:4px;margin:0!important;padding:2px 8px!important;
+  border-radius:999px;background:rgba(10,16,26,.45);border:1px solid rgba(255,255,255,.14);
+  font:550 10.5px/1.1 -apple-system,BlinkMacSystemFont,'PingFang HK',sans-serif!important;
+  color:rgba(232,242,252,.78)!important;letter-spacing:.02em!important;text-transform:none!important;
+}
+#unit{
+  font:800 clamp(24px,2.5vw,34px)/1.06 -apple-system,BlinkMacSystemFont,'SF Pro Display','PingFang HK',sans-serif!important;
+  letter-spacing:-.025em!important;color:#fff!important;margin-top:4px!important;text-transform:none!important;
+}
+
+#launch{
+  position:static!important;transform:none!important;order:0!important;
+  width:100%!important;max-width:100%!important;margin:0!important;
+  padding:10px 12px 9px!important;border-radius:24px!important;
+  background:rgba(10,16,26,.66)!important;border:1px solid rgba(255,255,255,.16)!important;
+  -webkit-backdrop-filter:blur(28px) saturate(165%)!important;backdrop-filter:blur(28px) saturate(165%)!important;
+  box-shadow:0 24px 64px rgba(0,0,0,.52),inset 0 1px 0 rgba(255,255,255,.18)!important;
+  display:flex!important;flex-direction:column!important;gap:7px!important;pointer-events:auto;
+}
+
+/* Row 1: 4 Mobile Suits */
+#units{
+  display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:3px!important;
+  margin:0!important;padding:3px!important;border-radius:14px!important;background:rgba(255,255,255,.06)!important;
+}
+#units button{
+  background:none!important;border:0!important;border-radius:11px!important;box-shadow:none!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  min-height:34px!important;padding:3px 4px!important;color:rgba(235,242,250,.66)!important;
+}
+#units button[aria-pressed="true"]{background:rgba(255,255,255,.17)!important;color:#fff!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.22)!important}
+#units .unit-tag{font:750 11.5px/1 -apple-system,BlinkMacSystemFont,sans-serif!important;color:inherit!important;letter-spacing:.04em!important}
+#units .unit-name{font-size:9.5px!important;opacity:.82!important}
+
+/* Row 2: Role Segmented Control + Inline Kit Stats */
+.dock-role-row{
+  display:flex;align-items:center;gap:8px;min-width:0;
+  padding:4px 6px;border-radius:12px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08);
+}
+#roles{
+  display:inline-grid!important;grid-template-columns:repeat(3,auto)!important;gap:2px!important;
+  flex:none;margin:0!important;padding:2px!important;border-radius:9px!important;background:rgba(0,0,0,.22)!important;
+}
+#roles button{
+  background:none!important;border:0!important;box-shadow:none!important;border-radius:8px!important;clip-path:none!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  min-height:26px!important;padding:0 9px!important;gap:4px!important;
+  font:650 11.5px/1 -apple-system,BlinkMacSystemFont,'PingFang HK',sans-serif!important;
+  color:rgba(226,236,248,.66)!important;white-space:nowrap!important;text-transform:none!important;letter-spacing:0!important;
+}
+#roles button::before,#roles button::after{display:none!important;content:none!important}
+#roles button svg{width:12px!important;height:12px!important;flex:none;opacity:.8}
+#roles button[aria-pressed="true"]{background:rgba(255,255,255,.17)!important;color:#fff!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.22)!important}
+#kit{
+  display:flex!important;align-items:center!important;gap:6px!important;flex:1 1 auto;min-width:0!important;
+  min-height:0!important;margin:0!important;padding:0 4px!important;background:none!important;border:0!important;
+  font:550 11px/1.2 -apple-system,BlinkMacSystemFont,'PingFang HK',sans-serif!important;
+  color:rgba(226,236,248,.78)!important;overflow:hidden;
+}
+#kit strong{
+  flex:none;background:rgba(94,232,255,.13)!important;border:1px solid rgba(94,232,255,.28)!important;
+  color:#bff4ff!important;border-radius:999px!important;padding:2px 7px!important;
+  font:700 10.5px/1.1 ui-monospace,SFMono-Regular,Menlo,monospace!important;white-space:nowrap;
+}
+#kit span{
+  white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;min-width:0;
+  color:rgba(226,236,248,.76)!important;font-size:11px!important;
+}
+
+/* Row 3: 8-Mode Discovery Tile + High-Contrast Play CTA */
+#match{display:grid!important;grid-template-columns:minmax(0,1fr) 134px!important;gap:8px!important;container-type:normal!important}
+#rules{
+  display:flex!important;flex-direction:column!important;align-items:flex-start!important;justify-content:center!important;
+  gap:2px!important;min-width:0!important;min-height:58px!important;padding:7px 12px!important;border-radius:16px!important;
+  background:rgba(255,255,255,.08)!important;border:1px solid rgba(255,255,255,.14)!important;
+  box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  text-transform:none!important;text-align:left!important;
+}
+#rules:hover:not(:disabled){background:rgba(255,255,255,.14)!important;border-color:rgba(255,255,255,.3)!important}
+.mode-tile-head{display:flex;align-items:center;justify-content:space-between;width:100%;gap:6px}
+.mode-tile-head small{font:750 10px/1 -apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang HK',sans-serif!important;letter-spacing:.06em!important;color:#8be9ff!important;margin:0!important;text-transform:uppercase}
+#rules[data-mode-tone="pvp"] .mode-tile-head small{color:#ffb08e!important}
+#rules[data-mode-tone="match"] .mode-tile-head small{color:#b6c4ff!important}
+.mode-tile-head svg{width:11px!important;height:7px!important;color:rgba(255,255,255,.72);flex:none}
+#rules #modeName{font:750 14.5px/1.15 -apple-system,BlinkMacSystemFont,'SF Pro Display','PingFang HK',sans-serif!important;color:#fff!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.mode-tile-diff{font:550 11px/1.2 -apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang HK',sans-serif;color:rgba(226,236,246,.76);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+
+#quick{
+  background:#ffffff!important;color:#0a101a!important;border:0!important;clip-path:none!important;border-radius:16px!important;
+  box-shadow:0 8px 24px rgba(0,0,0,.32)!important;text-shadow:none!important;min-height:58px!important;padding:0 16px!important;
+  font:800 16px/1 -apple-system,BlinkMacSystemFont,'SF Pro Display','PingFang HK',sans-serif!important;
+  letter-spacing:.02em!important;text-transform:none!important;justify-content:center!important;gap:7px!important;
+}
+#quick::before{display:none!important}
+#quick:hover:not(:disabled){filter:brightness(.95)!important;transform:translateY(-1px)}
+#quick .play-dot{width:8px;height:8px;border-radius:999px;background:#e8422a;flex:none}
+#quick[data-mode-tone="flight"] .play-dot{background:#0ea5c6}
+#quick[data-mode-tone="match"] .play-dot{background:#4f62e8}
+#quick svg{width:13px!important;height:13px!important;margin-left:0!important;color:#0a101a!important}
+
+/* Row 4: Live Room Lobby Strip */
+#openLobby.lobby-strip{
+  margin:0!important;padding:6px 12px!important;min-height:36px!important;border-radius:12px!important;
+  background:rgba(255,255,255,.06)!important;border:1px solid rgba(255,255,255,.11)!important;
+  box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  display:flex!important;align-items:center!important;justify-content:space-between!important;gap:8px!important;
+}
+#openLobby.lobby-strip:hover:not(:disabled){background:rgba(255,255,255,.12)!important;border-color:rgba(255,255,255,.26)!important}
+#openLobby .lobby-strip-title{font:700 12px/1 -apple-system,BlinkMacSystemFont,'PingFang HK',sans-serif!important;color:#fff!important}
+#openLobby .lobby-strip-meta{font:550 11.5px/1 -apple-system,BlinkMacSystemFont,'PingFang HK',sans-serif!important;color:rgba(220,234,248,.78)!important}
+#openLobby .lobby-strip-pill{
+  font:650 10.5px/1.15 -apple-system,BlinkMacSystemFont,'PingFang HK',sans-serif!important;
+  padding:2px 7px!important;border-radius:999px!important;
+  background:rgba(255,255,255,.09)!important;border:1px solid rgba(255,255,255,.18)!important;color:#eef7ff!important;
+}
+#openLobby .lobby-strip-pill[data-tone="pvp"]{background:rgba(255,112,72,.2)!important;border-color:rgba(255,148,108,.45)!important;color:#ffd8c8!important}
+#openLobby .lobby-strip-cue{font:700 11.5px/1 -apple-system,BlinkMacSystemFont,'PingFang HK',sans-serif!important;color:#93ecff!important;white-space:nowrap;flex:none}
+
+/* Row 5: Quiet Shortcuts Row */
+#links.dock-links{
+  display:flex!important;align-items:center!important;justify-content:space-between!important;gap:4px!important;
+  margin:0!important;padding-top:5px!important;border-top:1px solid rgba(255,255,255,.09);
+}
+#links.dock-links button{
+  background:none!important;border:0!important;box-shadow:none!important;border-radius:999px!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  min-height:28px!important;padding:3px 8px!important;gap:4px!important;flex:1 1 auto;justify-content:center;
+  font:600 11.5px/1 -apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang HK',sans-serif!important;
+  color:rgba(232,240,250,.8)!important;white-space:nowrap!important;text-transform:none!important;
+}
+#links.dock-links button svg{width:13px!important;height:13px!important;flex:none;opacity:.82}
+#links.dock-links button:hover:not(:disabled){color:#fff!important;background:rgba(255,255,255,.09)!important}
+
+/* Row 6: Slim PWA Install & 120Hz Pill */
+#installPill{
+  margin:0!important;padding:2px 4px 2px 10px!important;border-radius:999px!important;
+  background:rgba(94,232,255,.1)!important;border:1px solid rgba(94,232,255,.26)!important;
+  box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+#installPillOpen{min-height:28px!important;font-size:11.5px!important;font-weight:650!important;color:#d6f7ff!important}
+#installPillDismiss{min-width:26px!important;min-height:26px!important;width:26px!important;height:26px!important}
+
+/* Footer: Minimal Edge Bar */
+footer{
+  border-top:0!important;height:auto!important;bottom:max(10px,env(safe-area-inset-bottom))!important;
+  left:18px!important;right:18px!important;justify-content:space-between!important;align-items:center!important;
+  pointer-events:none;gap:8px;
+}
+#pilot{
+  background:none!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  min-height:28px!important;padding:0!important;font-size:12px!important;font-weight:600!important;
+  color:rgba(232,240,248,.86)!important;text-shadow:0 1px 6px rgba(0,0,0,.85);pointer-events:auto;max-width:none!important;
+}
+#pilot:before{width:6px!important;height:6px!important;margin-right:7px!important;background:#4ee89e!important;box-shadow:none!important}
+#pilot:after{display:none!important}
+.footer-legal{
+  display:inline-flex;align-items:center;gap:6px;pointer-events:auto;white-space:nowrap;
+  font:500 10.5px/1.2 -apple-system,BlinkMacSystemFont,'PingFang HK',sans-serif;
+  color:rgba(220,232,244,.58);text-shadow:0 1px 6px rgba(0,0,0,.9);
+}
+.footer-legal a{margin:0!important;padding:0!important;border:0!important;background:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;color:inherit!important;font:inherit!important}
+.footer-legal a:hover{color:#fff!important}
+
+/* 8-Mode Visual Discovery Modal */
+#panel[data-page="modes"]{
+  background:rgba(10,16,26,.88)!important;border:1px solid rgba(255,255,255,.15)!important;color:#f2f7fc!important;
+  -webkit-backdrop-filter:blur(32px) saturate(165%)!important;backdrop-filter:blur(32px) saturate(165%)!important;
+  box-shadow:0 28px 80px rgba(0,0,0,.64),inset 0 1px 0 rgba(255,255,255,.16)!important;border-radius:24px!important;
+}
+#panel[data-page="modes"] .panel-head{border-bottom:1px solid rgba(255,255,255,.1)!important}
+#panel[data-page="modes"] .panel-head h2{color:#fff!important;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','PingFang HK',sans-serif!important;font-style:normal!important;font-weight:800!important;letter-spacing:-.02em!important;text-transform:none!important}
+#panel[data-page="modes"] #close{background:rgba(255,255,255,.09)!important;border:1px solid rgba(255,255,255,.16)!important;color:#fff!important;box-shadow:none!important}
+#panel[data-page="modes"] #close:hover{background:rgba(255,255,255,.18)!important;border-color:rgba(255,255,255,.32)!important}
+@media(min-width:768px){
+  #panel[data-page="modes"]{width:min(880px,94vw)!important}
+}
+.mode-tabs{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;
+  margin:0 0 14px;padding:4px;border-radius:14px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);
+}
+.mode-tab{
+  min-width:0;min-height:34px;padding:5px 6px;border-radius:10px;
+  font:700 12px/1.1 -apple-system,BlinkMacSystemFont,'PingFang HK',sans-serif;
+  color:rgba(224,236,248,.7);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  transition:background .15s,color .15s;
+}
+.mode-tab:hover{color:#fff;background:rgba(255,255,255,.07)}
+.mode-tab[aria-pressed="true"]{background:#ffffff;color:#0a101a;box-shadow:0 4px 14px rgba(0,0,0,.28)}
+.mode-grid-v2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media(max-width:720px){.mode-grid-v2{grid-template-columns:minmax(0,1fr)}}
+.mode-card-v2{margin-top:0!important;min-height:118px!important;padding:13px 44px 13px 15px!important;border-radius:16px!important;align-items:flex-start!important;border:1px solid rgba(255,255,255,.14)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.12)!important}
+.mode-card-v2[aria-pressed="true"]{border-color:#ff9658!important;box-shadow:0 0 0 1px rgba(255,150,88,.45),0 10px 28px rgba(0,0,0,.38)!important}
+.mode-card-v2[data-mode-tone="flight"][aria-pressed="true"]{border-color:#5ee8ff!important;box-shadow:0 0 0 1px rgba(94,232,255,.45),0 10px 28px rgba(0,0,0,.38)!important}
+.mode-card-v2[data-mode-tone="match"][aria-pressed="true"]{border-color:#8da4ff!important;box-shadow:0 0 0 1px rgba(141,164,255,.45),0 10px 28px rgba(0,0,0,.38)!important}
+.mode-card-v2 .mode-copy{width:100%!important;max-width:none!important;gap:5px!important}
+.mode-card-v2 .mode-copy b{font:800 18px/1.12 -apple-system,BlinkMacSystemFont,'SF Pro Display','PingFang HK',sans-serif!important;font-style:normal!important;letter-spacing:-.01em!important;text-transform:none!important}
+.mode-tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:1px}
+.mode-tags i{font-style:normal;font:650 10.5px/1.2 -apple-system,BlinkMacSystemFont,'PingFang HK',sans-serif;padding:2px 8px;border-radius:999px;background:rgba(10,16,26,.58);border:1px solid rgba(255,255,255,.22);color:#eef8ff;white-space:nowrap}
+.mode-desc{font:500 12px/1.38 -apple-system,BlinkMacSystemFont,'PingFang HK',sans-serif!important;color:rgba(228,240,252,.86)!important}
+.mode-pill[data-tone="solo"]{border-color:rgba(110,235,175,.55);background:rgba(48,209,88,.24);color:#c4ffdc}
+.mode-go{position:absolute;top:12px;right:12px;width:28px;height:28px;border-radius:999px;display:grid;place-items:center;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);color:#fff;z-index:2}
+.mode-card-v2:hover .mode-go{background:#fff;color:#0a101a}
+
+/* Responsive: Tablet & Mobile Portrait (390px + 320px zero-overflow) */
+@media(max-width:860px){
+  #whatsNew .wn-label,#feedbackBtn .fb-label,#guide .guide-label{display:none!important}
+  .guide-ico{display:block!important}
+  #whatsNew,#feedbackBtn,#guide{padding:0!important;width:36px!important}
+}
+@media(max-width:767px){
+  #hangar{padding:calc(54px + env(safe-area-inset-top)) 12px calc(38px + env(safe-area-inset-bottom))!important}
+  header{padding:env(safe-area-inset-top) 10px 0!important;gap:6px!important}
+  #home{padding:0 9px 0 7px!important;font-size:11.5px!important;min-height:32px!important;gap:4px!important}
+  #home svg{width:17px!important;height:14px!important}
+  .utility{gap:4px!important}
+  .utility button{min-height:32px!important;min-width:32px!important;padding:0 7px!important;font-size:11px!important}
+  #whatsNew,#feedbackBtn,#guide,#audio,#config{width:32px!important;padding:0!important}
+  #language .lang-globe{display:none!important}
+  .hangar-stage{width:100%!important;gap:6px!important}
+  #drag{display:none!important}
+  #unit{font-size:24px!important}
+  #launch{padding:9px 10px 8px!important;border-radius:22px!important;gap:6px!important}
+  .dock-role-row{flex-direction:column;align-items:stretch;gap:4px;padding:4px 5px}
+  #roles{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;width:100%}
+  #roles button{justify-content:center;padding:0 4px!important}
+  #kit{justify-content:center;padding:0 2px!important}
+  #match{grid-template-columns:minmax(0,1fr) 106px!important;gap:7px!important}
+  #rules{min-height:54px!important;padding:6px 10px!important}
+  #rules #modeName{font-size:13.5px!important}
+  .mode-tile-diff{font-size:10px!important}
+  #quick{min-height:54px!important;padding:0 12px!important;font-size:15px!important}
+  #openLobby.lobby-strip{padding:6px 10px!important;min-height:34px!important}
+  #links.dock-links{gap:2px!important;padding-top:4px!important}
+  #links.dock-links button{padding:3px 4px!important;font-size:11px!important;gap:3px!important}
+  #links.dock-links button svg{width:11px!important;height:11px!important}
+  footer{left:12px!important;right:12px!important;bottom:max(8px,env(safe-area-inset-bottom))!important}
+  .footer-legal{font-size:9.5px;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .mode-tab{font-size:11.5px;padding:5px 4px}
+}
+@media(max-width:360px){
+  header{padding:env(safe-area-inset-top) 8px 0!important;gap:4px!important}
+  #home{padding:0 8px 0 6px!important;font-size:10.5px!important;gap:3px!important;min-height:30px!important}
+  #home .home-label{display:none!important}
+  #home .home-short{display:inline!important}
+  #home svg{width:15px!important;height:13px!important}
+  .utility{gap:3px!important}
+  .utility button{min-height:30px!important;min-width:28px!important;font-size:10.5px!important;padding:0 6px!important}
+  #whatsNew,#feedbackBtn,#guide,#audio,#config{width:28px!important;padding:0!important}
+  .utility button svg{width:13.5px!important;height:13.5px!important}
+  #hangar{padding-inline:8px!important}
+  #launch{padding:8px 8px 7px!important;gap:5px!important}
+  #units button{min-height:30px!important}
+  #units .unit-name{font-size:8.5px!important}
+  #match{grid-template-columns:minmax(0,1fr) 92px!important;gap:6px!important}
+  #quick{font-size:13.5px!important;padding:0 8px!important}
+  #openLobby .lobby-strip-pill{display:none!important}
+  #links.dock-links button{font-size:10px!important;padding:2px 2px!important}
+  #links.dock-links button svg{display:none!important}
+  footer{left:8px!important;right:8px!important}
+  .footer-legal{font-size:9px;gap:4px}
+  #creatorMark{display:none!important}
+  .footer-legal>span[aria-hidden]{display:none!important}
+}
+@media(min-aspect-ratio:94/100) and (max-height:520px){
+  #hangar{align-items:flex-start!important;justify-content:center!important;padding:calc(44px + env(safe-area-inset-top)) 14px calc(32px + env(safe-area-inset-bottom))!important}
+  .hangar-stage{width:min(440px,48vw)!important;align-items:flex-start!important;gap:4px!important}
+  #callsign{align-items:flex-start!important;text-align:left!important}
+  #unit{font-size:20px!important}
+  #drag,#kit,#installPill{display:none!important}
+  #launch{padding:7px 9px!important;gap:5px!important}
+  #match{grid-template-columns:minmax(0,1fr) 96px!important}
+  #rules,#quick{min-height:44px!important}
+  #openLobby.lobby-strip{min-height:28px!important;padding:4px 8px!important}
+  #links.dock-links button{min-height:24px!important;font-size:10.5px!important}
+}
+
+/* Zero GPU backdrop-filter overhead during active combat and reduced-transparency accessibility */
+@media(prefers-reduced-transparency:reduce){
+  #home,.utility button,#launch,#panel[data-page="modes"]{
+    -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+    background:rgba(10,16,26,.94)!important;
+  }
+}
+:is(body.playing,body.in-combat,body:has(#hangar[hidden]),body:has(#shade.in-game),html.in-game) :is(#home,.utility button,#launch,#panel[data-page="modes"]){
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+}

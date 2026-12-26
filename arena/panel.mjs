@@ -277,51 +277,118 @@ export function panel(options,actions,paths,analytics){
     const active = preferredMode(options)
     const sceneRe = /^\/sortie\/[0-9a-f]{16}\.webp$/i
     const checkSvg = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>'
-    const card = (id, mode, summary, artIndex, badgeTone) => {
-      const selected = mode === active
-      const raw = paths?.scenes?.[artIndex]
-      const art = typeof raw === 'string' && sceneRe.test(raw) ? raw : ''
-      const image = art ? `<img class="mode-art" alt="" src="${art}">` : ''
-      return `<button type="button" id="${id}" class="mode-option" data-mode-tone="${badgeTone}" aria-pressed="${selected}">${image}
-        <span class="mode-copy"><em class="mode-pill" data-tone="${badgeTone}">${modeBadge(mode, t)}</em><b>${modeName(mode, t)}</b><span>${summary}</span></span>
-        <span class="mode-check" aria-hidden="true">${selected ? checkSvg : ''}</span></button>`
+    const goSvg = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3.5 10.5 8 5 12.5"/></svg>'
+    const artFor = (idx, pos = '50% 50%') => {
+      const raw = paths?.scenes?.[idx]
+      return typeof raw === 'string' && sceneRe.test(raw) ? `<img class="mode-art" style="object-position:${pos}" alt="" src="${raw}">` : ''
     }
-    const worldSummaries = [
-      t('Default · 100-pilot Victoria Harbour free-for-all combat. Real pilots only, no AI, 3.5s respawn.', '預設模式 · 維港百人大圖自由混戰。全真人無 AI，可互相攻擊，擊破後 3.5 秒重生。'),
-      t('Peaceful sightseeing only (NO PvP). Fly over Victoria Harbour and destroy buildings together without hurting players.', '純遊覽飛行模式（無 PvP）。一齊飛越維港、試武器、共享拆樓，玩家互不傷害。')
-    ]
-    const worldArt = [2, 1]
-    const worldTones = ['pvp', 'flight']
-    const matchSummaries = [
-      t('Small-map 5v5 · Take point A and hold it.', '5v5 小地圖 · 守住甲板中央嘅 A 點得分。'),
-      t('Small-map 5v5 · Capture three zones over the harbour.', '5v5 小地圖 · 爭奪維港三個空中據點。'),
-      t('Small-map 5v5 · Get the most KOs over Tsim Sha Tsui.', '5v5 小地圖 · 喺尖沙咀上空比拼擊破數。')
-    ]
-    const worldCards = openWorldModes.map((mode, i) => card(`world${i}`, mode, worldSummaries[i], worldArt[i], worldTones[i])).join('')
-    const matchCards = battleModes.map((mode, i) => card(`type${i}`, mode, matchSummaries[i], i, 'match')).join('')
-    const worldHeading = t('100-Pilot Open World · Victoria Harbour (No AI)', '百人開放世界 · 維港大圖（全真人無 AI）')
-    const matchHeading = t('5v5 Small-Map Matches · AI fills open seats', '5v5 小地圖對戰 · AI 自動補位')
-    const footer = t(
-      'Public open worlds pack into Room #1 first before opening Room #2. 5v5 matches run 3 minutes on smaller battlefields with AI fill.',
-      '百人公開世界會優先集中填滿 1 號房再開啟新房，建築破壞會保留並逐步修復；5v5 小圖對戰每場三分鐘，由 AI 補位。'
-    )
+    const card = ({ id, family, tone, title, tags, desc, artIdx, artPos, selected = false, launch = '', badge = '' }) =>
+      `<button type="button" id="${id}" class="mode-option mode-card-v2" data-family="${family}" data-mode-tone="${tone}" aria-pressed="${selected}">` +
+      artFor(artIdx, artPos) +
+      `<span class="mode-copy">` +
+        `<em class="mode-pill" data-tone="${tone}">${badge}</em>` +
+        `<b>${title}</b>` +
+        `<span class="mode-tags">${tags.map(x => `<i>${x}</i>`).join('')}</span>` +
+        `<span class="mode-desc">${desc}</span>` +
+      `</span>` +
+      (launch
+        ? `<span class="mode-go" aria-hidden="true">${goSvg}</span>`
+        : `<span class="mode-check" aria-hidden="true">${selected ? checkSvg : ''}</span>`) +
+      `</button>`
 
-    show('modes', t('Game mode', '遊戲模式'),
-      `<h3 class="mode-group">${worldHeading}</h3><div class="mode-list">${worldCards}</div>` +
-      `<h3 class="mode-group">${matchHeading}</h3><div class="mode-list">${matchCards}</div>` +
-      `<p class="mode-footer">${footer}</p>`)
+    const allCards = [
+      {
+        id: 'world0', family: 'world', tone: 'pvp', mode: 'pvp', artIdx: 2, artPos: '50% 42%', selected: active === 'pvp',
+        badge: t('Open World · PvP', '百人開放世界 · 互攻'),
+        title: modeName('pvp', t),
+        tags: [t('100 Pilots', '100 人'), t('Combat ON', '可互攻'), t('No Login', '免登入')],
+        desc: t('Victoria Harbour free-for-all combat. 3.5s instant respawn, shared city destruction.', '維港百人大圖自由混戰，全真人無 AI，擊破 3.5 秒即時重生。')
+      },
+      {
+        id: 'world1', family: 'world', tone: 'flight', mode: 'flight', artIdx: 1, artPos: '50% 35%', selected: active === 'flight',
+        badge: t('Open World · Peaceful', '百人開放世界 · 純和平'),
+        title: modeName('flight', t),
+        tags: [t('100 Pilots', '100 人'), t('No PvP', '不可互攻'), t('No Login', '免登入')],
+        desc: t('Chill sightseeing across Hong Kong landmarks & shared building destruction with zero PvP.', '純飛越維港地標、影相打卡與共享拆樓，玩家互不傷害。')
+      },
+      {
+        id: 'type2', family: 'match', tone: 'match', mode: 'clash', artIdx: 2, artPos: '20% 65%', selected: active === 'clash',
+        badge: t('5v5 Team Match', '5v5 團隊對戰'),
+        title: modeName('clash', t),
+        tags: [t('5v5 · 3 min', '5v5 · 3 分鐘'), t('Kowloon / Kai Tak', '九龍 / 啟德'), t('AI Fill', 'AI 補位')],
+        desc: t('Fast 5v5 team knockout battle across Tsim Sha Tsui or Kai Tak Sports Park.', '3 分鐘快節奏 5v5 擊破戰，支援尖沙咀與啟德體育園雙戰場。')
+      },
+      {
+        id: 'type1', family: 'match', tone: 'match', mode: true, artIdx: 1, artPos: '80% 55%', selected: active === true,
+        badge: t('5v5 Team Match', '5v5 團隊對戰'),
+        title: modeName(true, t),
+        tags: [t('5v5 · 3 Zones', '5v5 · 3 空中據點'), t('Team Capture', '團隊佔領'), t('AI Fill', 'AI 補位')],
+        desc: t('Control three aerial relay zones above Victoria Harbour to score first.', '爭奪維港上空三個空中接力據點，靠機動與陣型得分。')
+      },
+      {
+        id: 'type0', family: 'match', tone: 'match', mode: false, artIdx: 0, artPos: '50% 50%', selected: active === false,
+        badge: t('5v5 Team Match', '5v5 團隊對戰'),
+        title: modeName(false, t),
+        tags: [t('5v5 · 1 Point', '5v5 · 單點攻防'), t('3 min', '3 分鐘'), t('AI Fill', 'AI 補位')],
+        desc: t('Concentrated 5v5 king-of-the-hill brawl over Point A.', '高強度 5v5 中央 A 點攻防戰，瞬間開團。')
+      },
+      {
+        id: 'soloFlight', family: 'solo', tone: 'solo', launch: 'flight', artIdx: 1, artPos: '20% 25%',
+        badge: t('Solo · Instant', '單人 · 即時開飛'),
+        title: t('Solo Free Flight', '單人自由飛行'),
+        tags: [t('1 Pilot', '單人離線'), t('No Login', '免登入'), t('Photo Cruise', '自由影相')],
+        desc: t('Private Hong Kong airspace — fly, test weapons & switch time/weather freely.', '專屬全港空域，免登入自由試招、拆樓及拍照漫遊。')
+      },
+      {
+        id: 'soloDrill', family: 'solo', tone: 'solo', launch: 'practice', artIdx: 0, artPos: '80% 30%',
+        badge: t('Solo · Training', '單人 · 實戰訓練'),
+        title: t('Practice vs AI', 'AI 實戰練習'),
+        tags: [t('1P + AI', '單人打 AI'), t('No Login', '免登入'), t('Aim & Combos', '練連招狙擊')],
+        desc: t('Warm up weapons, Dragoon pods, and sniper shots against AI mobile suits.', '免排隊即刻開打 AI 靶機，熟習連招、龍騎兵與狙擊。')
+      },
+      {
+        id: 'soloCircuit', family: 'solo', tone: 'solo', launch: 'circuit', artIdx: 2, artPos: '80% 25%',
+        badge: t('Solo · Time Trial', '單人 · 競速計時'),
+        title: t('Harbour Circuit', '環港計時賽'),
+        tags: [t('1 Pilot', '單人競速'), t('Checkpoints', '穿環計時'), t('Personal Best', '刷新紀錄')],
+        desc: t('High-speed checkpoint time trial weaving through Victoria Harbour skyscrapers.', '高速穿梭維港摩天大樓檢查點，挑戰個人最快圈速。')
+      }
+    ]
 
-    const bind = (id, mode) => {
-      const btn = el(id)
-      if (!btn) return
+    const tabsHtml = `<div class="mode-tabs" role="tablist" aria-label="${t('Mode categories', '模式分類')}">` +
+      `<button type="button" class="mode-tab" data-filter="all" aria-pressed="true">${t('All (8)', '全部 (8)')}</button>` +
+      `<button type="button" class="mode-tab" data-filter="world" aria-pressed="false">${t('World (2)', '百人 (2)')}</button>` +
+      `<button type="button" class="mode-tab" data-filter="match" aria-pressed="false">${t('5v5 (3)', '5v5 (3)')}</button>` +
+      `<button type="button" class="mode-tab" data-filter="solo" aria-pressed="false">${t('Solo (3)', '單人 (3)')}</button>` +
+      `</div>`
+
+    show('modes', t('Select Mode · 8 Ways to Play', '選擇模式 · 8 種玩法'),
+      tabsHtml +
+      `<div class="mode-grid-v2">${allCards.map(card).join('')}</div>`)
+
+    for (const tab of body.querySelectorAll('.mode-tab')) {
+      tab.onclick = () => {
+        const f = tab.dataset.filter
+        for (const tBtn of body.querySelectorAll('.mode-tab')) tBtn.setAttribute('aria-pressed', String(tBtn === tab))
+        for (const c of body.querySelectorAll('.mode-card-v2')) {
+          c.hidden = f !== 'all' && c.dataset.family !== f
+        }
+      }
+    }
+    for (const item of allCards) {
+      const btn = el(item.id)
+      if (!btn) continue
       btn.onclick = () => {
-        selectMode(options, mode)
+        if (item.launch) {
+          clear()
+          actions.launch(item.launch)
+          return
+        }
+        selectMode(options, item.mode)
         actions.edit('mode')
         dismiss()
       }
     }
-    openWorldModes.forEach((mode, i) => bind(`world${i}`, mode))
-    battleModes.forEach((mode, i) => bind(`type${i}`, mode))
   }
   function lobby({initialData,onData,onJoinRoom,onQuickJoin,onCreateOwn,done}={}){
     const signal=show('lobby',t('Game Lobby · Live Rooms','遊戲大廳 · 實時房間'),'',done)

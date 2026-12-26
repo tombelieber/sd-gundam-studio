@@ -26,8 +26,8 @@ export {
 // When bumping index 0, update LATEST_RELEASE_ID in release-notes-meta.mjs too.
 export const RELEASE_NOTES = Object.freeze([
   {
-    id: '2026-12-26-sniper-optic-cone-safari-netcode-v146',
-    version: 'v1.46',
+    id: '2026-12-26-spatial-dock-hangar-8modes-v147',
+    version: 'v1.47',
     date: '2026-12-26',
     category: 'multiplayer',
     featured: true,
@@ -39,6 +39,86 @@ export const RELEASE_NOTES = Object.freeze([
       ja: '最新',
       ko: '최신',
       th: 'ล่าสุด'
+    },
+    title: {
+      en: 'Redesigned Floating Dock Hangar, 8-Mode Visual Selector, 3D Studio Return & Mobile Camera Fix',
+      'zh-HK': '全新極簡懸浮機庫 Dock、8 種玩法視覺選擇器、直返 3D 模型室與手機鏡頭修復',
+      'zh-TW': '全新極簡懸浮機庫 Dock、8 種玩法視覺選擇器、直返 3D 模型室與手機鏡頭修復',
+      'zh-CN': '全新极简悬浮机库 Dock、8 种玩法视觉选择器、直返 3D 模型室与手机镜头修复',
+      ja: '新フローティングドック・ハンガー、全8モード選択画面、3Dモデル室戻り＆モバイル視点修正',
+      ko: '새로운 플로팅 독 격납고, 8종 모드 비주얼 선택기, 3D 모델실 복귀 및 모바일 카메라 수정',
+      th: 'โรงเก็บโฉมใหม่แบบลอยตัว ตัวเลือก 8 โหมดภาพชัด ปุ่มกลับห้องโมเดล 3D และแก้กล้องมือถือ'
+    },
+    summary: {
+      en: 'Rebuilt the Hangar around a centered, unobstructed 3D mobile suit over Victoria Harbour with a compact floating bottom dock that keeps every feature one tap away — unit and role switching, live room lobby counts, friend rooms, solo flight, replays, and fullscreen app setup — alongside a new 8-mode visual selector with category filters and a mobile portrait camera fix that clears deck containers on tall phones and tablets.',
+      'zh-HK': '全面重設機庫版面，將 3D 高達主角置中呈現於維多利亞港正中，同時把機體切換、定位技能、實時大廳房間人數、朋友房、單人練習與重播整合入底部單一極簡懸浮 Dock，零刪減任何功能；新增帶分類標籤嘅 8 模式卡片牆一眼睇清玩法差異，加上左上「← 3D 模型室」按鈕，並徹底修復長螢幕手機與平板機庫鏡頭貼近貨櫃遮擋嘅問題。',
+      'zh-TW': '全面重設機庫版面，將 3D 鋼彈主角置中呈現於維多利亞港正中，同時把機體切換、定位技能、即時大廳房間人數、朋友房、單人練習與重播整合入底部單一極簡懸浮 Dock，完整保留所有功能；新增附分類標籤的 8 模式卡片牆一眼看清玩法差異，加上左上「← 3D 模型室」按鈕，並徹底修復長螢幕手機與平板機庫鏡頭貼近貨櫃遮擋的問題。',
+      'zh-CN': '全面重设机库版面，将 3D 高达主角居中呈现于维多利亚港正中，同时把机体切换、定位技能、实时大厅房间人数、朋友房、单人练习与重播整合入底部单一极简悬浮 Dock，完整保留所有功能；新增带分类标签的 8 模式卡片墙一眼看清玩法差异，加上左上「← 3D 模型室」按钮，并彻底修复长屏幕手机与平板机库镜头贴近货柜遮挡的问题。',
+      ja: 'ビクトリア・ハーバーを背に3Dモビルスーツを中央に大きく映す新ハンガーへ刷新。機体・ロール切替、リアルタイムのルーム人数表示、フレンド部屋、ソロ練習、リプレイまで全機能を削除せず下部のスリムなフローティングドックへ集約しました。カテゴリ別の全8モード選択カードと左上の「← 3Dモデル室」ボタンを追加し、縦長スマホやタブレットでコンテナが視界を遮るカメラ位置も根本修正しています。',
+      ko: '빅토리아 하버를 배경으로 3D 모빌슈트를 중앙에 시원하게 배치한 새 격납고로 개편했습니다. 기체·역할 전환, 실시간 로비 방 인원, 친구 방, 솔로 연습, 리플레이까지 모든 기능을 빠짐없이 하단 플로팅 독에 깔끔하게 통합했습니다. 카테고리 탭이 있는 8종 모드 카드 선택기와 좌측 상단 ‘← 3D 모델실’ 버튼을 추가하고, 세로 비율 스마트폰과 태블릿에서 컨테이너가 카메라를 가리던 문제도 완전히 해결했습니다.',
+      th: 'ออกแบบโรงเก็บใหม่ให้โมบิลสูท 3D โดดเด่นกลางอ่าววิคตอเรีย พร้อมแถบด็อกลอยด้านล่างที่รวมทุกฟีเจอร์ไว้ครบไม่ตัดทอน ทั้งเปลี่ยนหุ่น/บทบาท สถานะห้องล็อบบี้สด ห้องเพื่อน บินเดี่ยว และรีเพลย์ เพิ่มหน้าเลือก 8 โหมดแบบการ์ดแยกหมวดชัดเจน ปุ่ม ← ห้องโมเดล 3D มุมซ้ายบน และแก้ปัญหากล้องมือถือจอสูงชนตู้คอนเทนเนอร์อย่างสมบูรณ์'
+    },
+    highlights: {
+      en: [
+        'Unobstructed Centerpiece & Zero-Cut Floating Dock: full 3D Victoria Harbour showcase with 4 mobile suits, 3 roles + kit stats, live Game Lobby strip, friend room, solo flight, practice, circuit, and replays neatly organized in one translucent bottom dock.',
+        '8-Mode Visual Discovery Sheet: filter across All (8), Open World (2), 5v5 Arena (3), and Solo & Drill (3) with instant comparison tags for pilot count, PvP rules, login requirement, and AI fill — plus a clear top-left "← 3D Studio" return pill.',
+        'Mobile & Tablet Showcase Camera Fix: centered the showcase camera inside the open deck corridor so 19.5:9 / 21:9 phones and 4:3 tablets always frame your full mobile suit and harbour skyline without cargo container occlusion.'
+      ],
+      'zh-HK': [
+        '全景置中機體＋零刪減懸浮 Dock：完整保留 4 部機體、3 種定位技能、實時遊戲大廳人數、朋友房、單人、AI 練習、計時賽同重播，告別厚重按鈕牆。',
+        '8 種玩法視覺選擇器＋直返 3D 模型室：支援「全部 (8) / 百人 (2) / 5v5 (3) / 單人 (3)」單行分類篩選，一眼對比人數、可否互攻、免登入同 AI 補位，左上隨時一撳返 3D 模型室賞機。',
+        '手機與平板機庫鏡頭防遮擋修復：將展示機位對齊跑道中央空曠走廊，19.5:9 / 21:9 直度手機同 4:3 平板鏡頭唔再貼入貨櫃，完整睇清突擊自由與中銀維港全景。'
+      ],
+      'zh-TW': [
+        '全景置中機體＋零刪減懸浮 Dock：完整保留 4 部機體、3 種定位技能、即時遊戲大廳人數、朋友房、單人、AI 練習、計時賽與重播，告別厚重按鈕牆。',
+        '8 種玩法視覺選擇器＋直返 3D 模型室：支援「全部 (8) / 百人 (2) / 5v5 (3) / 單人 (3)」單行分類篩選，一眼對比人數、可否互攻、免登入與 AI 補位，左上隨時一鍵返回 3D 模型室賞機。',
+        '手機與平板機庫鏡頭防遮擋修復：將展示機位對齊跑道中央空曠走廊，19.5:9 / 21:9 直立手機與 4:3 平板鏡頭不再卡入貨櫃，完整看清攻擊自由與維港全景。'
+      ],
+      'zh-CN': [
+        '全景居中机体＋零删减悬浮 Dock：完整保留 4 部机体、3 种定位技能、实时游戏大厅人数、朋友房、单人、AI 练习、计时赛与重播，告别厚重按钮墙。',
+        '8 种玩法视觉选择器＋直返 3D 模型室：支持「全部 (8) / 百人 (2) / 5v5 (3) / 单人 (3)」单行分类筛选，一眼对比人数、可否互攻、免登录与 AI 补位，左上随时一键返回 3D 模型室赏机。',
+        '手机与平板机库镜头防遮挡修复：将展示机位对齐跑道中央空旷走廊，19.5:9 / 21:9 竖屏手机与 4:3 平板镜头不再卡入货柜，完整看清强袭自由与维港全景。'
+      ],
+      ja: [
+        '中央3D展示＆全機能フローティングドック：4機体・3ロール性能・リアルタイムロビー・フレンド部屋・ソロ・AI練習・計時レース・リプレイをすべて削除せず下部ドックへ整理。',
+        '全8モード視覚選択＆3Dモデル室戻り：「すべて(8) / 100人(2) / 5v5(3) / ソロ(3)」タブで人数・PvP有無・ログイン不要・AI補完を一目で比較。左上からいつでも3Dモデル室へ戻れます。',
+        'スマホ＆タブレット視点修正：展示位置を甲板中央の開放エリアへ調整し、縦長スマホや4:3タブレットでコンテナに遮られず機体とビクトリア・ハーバー全景を鮮明に表示。'
+      ],
+      ko: [
+        '중앙 3D 전시 & 무손실 플로팅 독: 4종 기체, 3종 역할·스킬, 실시간 게임 로비, 친구 방, 솔로 비행, AI 연습, 서킷, 리플레이를 모두 빠짐없이 하단 독에 정리했습니다.',
+        '8종 모드 선택기 & 3D 모델실 복귀: ‘전체(8) / 100인(2) / 5v5(3) / 솔로(3)’ 탭으로 인원, PvP 여부, 로그인 불필요, AI 보충 차이를 한눈에 비교하고 좌측 상단에서 3D 모델실로 바로 이동합니다.',
+        '모바일·태블릿 카메라 가림 수정: 전시 좌표를 갑판 중앙 통로에 맞춰 19.5:9 / 21:9 스마트폰과 4:3 태블릿에서도 컨테이너 가림 없이 기체와 홍콩 전경이 선명하게 보입니다.'
+      ],
+      th: [
+        'โชว์โมบิลสูทกลางจอพร้อมด็อกลอยครบทุกฟังก์ชัน: รวม 4 หุ่น 3 บทบาทพร้อมสกิล ล็อบบี้ห้องสด ห้องเพื่อน บินเดี่ยว ฝึก AI จับเวลา และรีเพลย์ครบในแถบเดียว',
+        'หน้าเลือก 8 โหมดพร้อมแท็บหมวดหมู่ & ปุ่มกลับห้อง 3D: กรองได้ทั้ง ทั้งหมด (8) / 100 คน (2) / 5v5 (3) / เดี่ยว (3) เทียบจำนวนคนและกฎ PvP ได้ทันที พร้อมปุ่มกลับห้องโมเดล 3D มุมซ้ายบน',
+        'แก้กล้องมือถือและแท็บเล็ตชนตู้คอนเทนเนอร์: จัดตำแหน่งกล้องให้อยู่แนวรันเวย์กลาง ทำให้มือถือจอสูง 19.5:9 / 21:9 และแท็บเล็ต 4:3 เห็นหุ่นและวิวอ่าววิคตอเรียเต็มตา'
+      ]
+    },
+    tip: {
+      en: { keys: ['8 Modes', '← 3D Studio'], text: 'Tap "8 Modes · Switch" inside the bottom dock to compare every Open World, 5v5, and Solo mode at a glance, or tap "← 3D Studio" top-left to inspect full 3D models.' },
+      'zh-HK': { keys: ['8 模式', '← 3D 模型室'], text: '點底部 Dock 嘅「8 模式 · 切換」即可一眼比較百人開放世界、5v5 同單人玩法；點左上角「← 3D 模型室」可隨時返去純賞 3D 機體。' },
+      'zh-TW': { keys: ['8 模式', '← 3D 模型室'], text: '點擊底部 Dock 的「8 模式 · 切換」即可一眼比較百人開放世界、5v5 與單人玩法；點擊左上角「← 3D 模型室」可隨時返回純賞 3D 機體。' },
+      'zh-CN': { keys: ['8 模式', '← 3D 模型室'], text: '点击底部 Dock 的「8 模式 · 切换」即可一眼比较百人开放世界、5v5 与单人玩法；点击左上角「← 3D 模型室」可随时返回纯赏 3D 机体。' },
+      ja: { keys: ['全8モード', '← 3D モデル室'], text: '下部ドックの「全8モード・切替」で全ルールの違いを一目で比較でき、左上の「← 3D モデル室」からいつでも3D展示へ戻れます。' },
+      ko: { keys: ['8개 모드', '← 3D 모델실'], text: '하단 독의 ‘8개 모드 · 전환’을 눌러 오픈 월드·5v5·솔로 모드를 한눈에 비교하고, 좌측 상단 ‘← 3D 모델실’로 언제든 3D 모델을 감상하세요.' },
+      th: { keys: ['8 โหมด', '← ห้องโมเดล 3D'], text: 'แตะ "8 โหมด · เปลี่ยน" ในแถบด็อกด้านล่างเพื่อเทียบทุกโหมดในหน้าเดียว หรือแตะ "← ห้องโมเดล 3D" มุมซ้ายบนเพื่อกลับไปชมหุ่น 3D แบบเต็มตา' }
+    }
+  },
+  {
+    id: '2026-12-26-sniper-optic-cone-safari-netcode-v146',
+    version: 'v1.46',
+    date: '2026-12-26',
+    category: 'multiplayer',
+    featured: false,
+    badge: {
+      en: 'MULTIPLAYER',
+      'zh-HK': '多人連線',
+      'zh-TW': '多人連線',
+      'zh-CN': '多人连线',
+      ja: 'マルチプレイ',
+      ko: '멀티플레이',
+      th: 'ผู้เล่นหลายคน'
     },
     title: {
       en: 'Cross-Harbour 16× Sniper Optic 60Hz Sync, Unified 100-Pilot Priority & Safari Low-Latency Transport',

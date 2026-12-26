@@ -43,6 +43,7 @@ import { chase } from './chase.mjs'
 import { tour } from './tour.mjs'
 import { firstPerson } from './first-person.mjs'
 import { cockpit } from './cockpit.mjs'
+import { computeHangarCameraPose } from './hangar-camera.mjs'
 import { neon } from './neon.mjs'
 import { readRig, disposeRigAsset } from './model.mjs'
 import { createUnitLoader } from './unit-loader.mjs'
@@ -725,19 +726,15 @@ export async function airspace(canvas,paths,progress,profiler=null,onStage=null,
   }
   const angles={yaw:0,zoom:1}
   function display(p,t){
-    const mobile=camera.aspect<.94||(width<716&&height>=495)
-    const cx=6,cz=53.5,cy=.48
-    p.x=cx;p.y=cy;p.z=cz
-    p.yaw=1.004+angles.yaw+.122*Math.sin(t*.24)
+    const pose=computeHangarCameraPose({width,height,aspect:camera.aspect,zoom:angles.zoom,yawOffset:angles.yaw,t})
+    p.x=pose.unit.x;p.y=pose.unit.y;p.z=pose.unit.z
+    p.yaw=pose.unit.yaw
     p.vx=p.vy=p.vz=p.pitch=p.invuln=p.guard=p.passiveShield=0
-    camera.fov=mobile?41:32
+    camera.fov=pose.fov
     camera.updateProjectionMatrix()
-    // Frame the entire wing sweep across tablets and very narrow displays.
-    const d=(mobile?Math.max(12.8,6.95/camera.aspect):Math.max(9.91,16.9/camera.aspect))*angles.zoom
-    const a=-2.683+.038*Math.sin(t*.09)
-    camera.position.set(cx-Math.sin(a)*d,cy+1.04+.21*Math.sin(t*.29),cz+Math.cos(a)*d)
-    camera.lookAt(cx,cy+1.26,cz)
-    camera.setViewOffset(width,height,mobile?width*.077:-width*.11,mobile?height*.184:height*.055,width,height)
+    camera.position.set(pose.camera.x,pose.camera.y,pose.camera.z)
+    camera.lookAt(pose.lookAt.x,pose.lookAt.y,pose.lookAt.z)
+    camera.setViewOffset(width,height,pose.viewOffset.x,pose.viewOffset.y,width,height)
     camera.updateMatrixWorld()
   }
   function draw(state,me,events,input,dt,menu,settings,view,passiveShield,rawFrameMs,cameraOverride){

@@ -147,71 +147,72 @@
   <div id="replayHud" hidden></div>
   <main id="hangar">
     <header>
-      <a id="home" href="/"><svg aria-hidden="true"><use href="#wings"/></svg>SD GUNDAM <i>STUDIO</i></a>
+      <a id="home" href="/" aria-label="Back to 3D Model Studio"><svg aria-hidden="true"><use href="#wings"/></svg><span class="home-back" aria-hidden="true">←</span><span class="home-label" data-zh="3D 模型室">3D Studio</span><span class="home-short" aria-hidden="true">3D</span></a>
       <div class="utility">
         <button type="button" id="whatsNew" aria-haspopup="dialog" aria-label="What's New" title="What's New"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l1.9 5.3L19.2 10l-5.3 1.9L12 17.2l-1.9-5.3L4.8 10l5.3-1.7L12 3Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M18.5 16l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z" fill="currentColor"/></svg><span class="wn-label">Updates</span><span class="wn-dot" aria-hidden="true" hidden></span></button>
         <button type="button" id="feedbackBtn" aria-haspopup="dialog" aria-label="Feedback" title="Send Private Feedback"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8A2.5 2.5 0 0 1 17.5 16H10l-4.5 4v-4H6.5A2.5 2.5 0 0 1 4 13.5v-8Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg><span class="fb-label">Feedback</span></button>
-        <button id="guide" data-zh="操作指南">Controls</button>
+        <button id="guide" aria-label="Controls" title="Controls"><svg class="guide-ico" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M7.5 12h3M9 10.5v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="15.5" cy="11" r="1" fill="currentColor"/><circle cx="17.5" cy="13" r="1" fill="currentColor"/></svg><span class="guide-label" data-zh="操作指南">Controls</span></button>
         <button id="language" aria-label="Language"><svg class="lang-globe" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 12h18M12 2.8a14 14 0 0 1 0 18.4M12 2.8a14 14 0 0 0 0 18.4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg><span class="lang-current">EN</span><span class="lang-caret" aria-hidden="true">▾</span></button>
         <button id="audio" aria-label="Sound"><svg><use href="#sound"/></svg></button>
         <button id="config" aria-label="Settings"><svg><use href="#gear"/></svg></button>
       </div>
     </header>
-    <section id="launch">
-      <div class="region"><span class="stripes"></span><span data-zh="香港　／　維多利亞港">HONG KONG　/　VICTORIA HARBOUR</span></div>
-      <h1 aria-label="Play SD Gundam Browser"><span>SD GUNDAM</span><span>BROWSER</span></h1>
-      <div id="units" role="group" aria-label="Mobile suits">
-        <button type="button" data-unit="0" aria-pressed="true"><span class="unit-tag">SF</span><span class="unit-name" data-zh="突擊自由">Strike Freedom</span></button>
-        <button type="button" data-unit="1" aria-pressed="false"><span class="unit-tag">DES</span><span class="unit-name" data-zh="命運">Destiny</span></button>
-        <button type="button" data-unit="2" aria-pressed="false"><span class="unit-tag">IJ</span><span class="unit-name" data-zh="無限正義">Infinite Justice</span></button>
-        <button type="button" data-unit="3" aria-pressed="false"><span class="unit-tag">LEG</span><span class="unit-name" data-zh="傳說">Legend</span></button>
-      </div>
-      <div id="roles" role="group" aria-label="Roles">
-        <button data-role="0" aria-pressed="true"><svg><use href="#wing"/></svg><span data-zh="突擊">Striker</span></button>
-        <button data-role="1" aria-pressed="false"><svg><use href="#shield"/></svg><span data-zh="重裝">Vanguard</span></button>
-        <button data-role="2" aria-pressed="false"><svg><use href="#heal"/></svg><span data-zh="支援">Medic</span></button>
-      </div>
-      <div id="kit" aria-live="polite"></div>
-      <div id="inviteBanner" hidden role="status"></div>
-      <div id="worldModeSwitch" role="group" aria-label="Open world mode">
-        <button type="button" data-world-mode="pvp" aria-pressed="true" data-play disabled>
-          <span class="wms-title" data-zh="⚔ 自由混戰 PvP">⚔ Free Flight PvP</span>
-          <em class="wms-sub" data-zh="百人大圖 · 可互攻">100-Pilot · Combat</em>
-        </button>
-        <button type="button" data-world-mode="flight" aria-pressed="false" data-play disabled>
-          <span class="wms-title" data-zh="🕊 遊覽飛行">🕊 Peaceful Only</span>
-          <em class="wms-sub" data-zh="純和平 · 無 PvP">Sightseeing · No PvP</em>
-        </button>
-      </div>
-      <div id="match">
-      <button class="primary" id="quick" data-mode-tone="pvp" data-play disabled>
-        <span id="launchLabel" data-zh="自由混戰">Free Flight PvP</span><span class="format">PVP · 100</span><svg><use href="#arrows"/></svg>
-      </button>
-      <button id="rules" aria-haspopup="dialog" data-play disabled>
-        <span><small data-zh="更多模式">Modes</small><span id="modeName">Open World PvP</span></span>
-        <svg viewBox="0 0 16 10"><path d="m2 2 6 6 6-6" stroke="currentColor" fill="none" stroke-width="2"/></svg>
-      </button>
-      </div>
-      <button type="button" id="openLobby" class="lobby-strip" aria-haspopup="dialog" data-play disabled></button>
-      <div class="choice">
-        <button id="invite" data-play disabled><svg><use href="#people"/></svg><span data-zh="開私人朋友房">Own / Friend room</span></button>
-        <button id="explore" data-play disabled><svg><use href="#flight"/></svg><span data-zh="單人遊覽">Solo flight</span><em class="free-tag" data-zh="免登入">NO LOGIN</em></button>
-      </div>
-      <div id="links"><button id="drill" data-play disabled data-zh="AI 練習">Practice vs AI</button><em> / </em><button id="circuit" data-play disabled data-zh="環港計時賽">Harbour circuit</button><em> / </em><button id="replaysBtn" data-play disabled data-zh="重播">Replays</button></div>
-      <div id="installPill" hidden role="region" aria-label="Install app"><button type="button" id="installPillOpen" aria-haspopup="dialog"><span class="ip-bolt" aria-hidden="true">⚡</span><span id="installPillCopy" class="ip-copy"></span><span class="ip-cue" aria-hidden="true">›</span></button><button type="button" id="installPillDismiss" aria-label="Dismiss">×</button></div>
-    </section>
-    <section id="callsign">
-      <div class="serial" id="serial">ZGMF-X20A</div>
-      <div id="unit">Strike Freedom</div>
-      <div id="drag"><span>↔</span> <span data-zh="拖曳檢視機體">Drag to rotate</span></div>
-      <a id="creatorMark" href="https://tomtang3.ai" target="_blank" rel="noopener" data-zh="個人非商業作品 · @tomtang3.ai">Fan Demo · @tomtang3.ai</a>
-      <a id="demoDisclaimer" href="/privacy#disclaimer" data-zh="非商業 · 非牟利 · 純技術及 AI 模型能力示範 · 免責聲明 ↗">Non-Commercial · Non-Profit · Technical / AI Demo · Disclaimer ↗</a>
-    </section>
+    <div class="hangar-stage">
+      <section id="callsign">
+        <div class="callsign-meta">
+          <div class="serial" id="serial">ZGMF-X20A</div>
+          <div id="drag"><span>↔</span> <span data-zh="拖曳旋轉">Drag to spin</span></div>
+        </div>
+        <div id="unit">Strike Freedom</div>
+      </section>
+      <section id="launch" aria-label="Sortie Dock">
+        <div id="units" role="group" aria-label="Mobile suits">
+          <button type="button" data-unit="0" aria-pressed="true"><span class="unit-tag">SF</span><span class="unit-name" data-zh="突擊自由">Strike Freedom</span></button>
+          <button type="button" data-unit="1" aria-pressed="false"><span class="unit-tag">DES</span><span class="unit-name" data-zh="命運">Destiny</span></button>
+          <button type="button" data-unit="2" aria-pressed="false"><span class="unit-tag">IJ</span><span class="unit-name" data-zh="無限正義">Infinite Justice</span></button>
+          <button type="button" data-unit="3" aria-pressed="false"><span class="unit-tag">LEG</span><span class="unit-name" data-zh="傳說">Legend</span></button>
+        </div>
+        <div class="dock-role-row">
+          <div id="roles" role="group" aria-label="Roles">
+            <button data-role="0" aria-pressed="true"><svg><use href="#wing"/></svg><span data-zh="強襲">Duelist</span></button>
+            <button data-role="1" aria-pressed="false"><svg><use href="#shield"/></svg><span data-zh="重裝">Vanguard</span></button>
+            <button data-role="2" aria-pressed="false"><svg><use href="#heal"/></svg><span data-zh="支援">Strategist</span></button>
+          </div>
+          <div id="kit" aria-live="polite"></div>
+        </div>
+        <div id="inviteBanner" hidden role="status"></div>
+        <div id="match">
+          <button id="rules" aria-haspopup="dialog" data-play disabled>
+            <span class="mode-tile-head"><small data-zh="8 模式 · 切換">8 Modes · Switch</small><svg viewBox="0 0 16 10" aria-hidden="true"><path d="m2 2 6 6 6-6" stroke="currentColor" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            <span id="modeName">Open World PvP</span>
+            <span id="modeDiff" class="mode-tile-diff">100 Pilots · Combat ON · No Login</span>
+          </button>
+          <button class="primary" id="quick" data-mode-tone="pvp" data-play disabled>
+            <span class="play-dot" aria-hidden="true"></span>
+            <span id="launchLabel" data-zh="出擊">Play</span><span class="format" hidden>PVP · 100</span><svg><use href="#arrows"/></svg>
+          </button>
+        </div>
+        <button type="button" id="openLobby" class="lobby-strip" aria-haspopup="dialog" data-play disabled></button>
+        <div id="links" class="dock-links">
+          <button id="invite" data-play disabled><svg aria-hidden="true"><use href="#people"/></svg><span data-zh="朋友房">Friend room</span></button>
+          <button id="explore" data-play disabled><svg aria-hidden="true"><use href="#flight"/></svg><span data-zh="單人遊覽">Solo</span></button>
+          <button id="drill" data-play disabled data-zh="AI 練習">Practice AI</button>
+          <button id="circuit" data-play disabled data-zh="計時賽">Circuit</button>
+          <button id="replaysBtn" data-play disabled data-zh="重播">Replays</button>
+        </div>
+        <div id="installPill" hidden role="region" aria-label="Install app"><button type="button" id="installPillOpen" aria-haspopup="dialog"><span class="ip-bolt" aria-hidden="true">⚡</span><span id="installPillCopy" class="ip-copy"></span><span class="ip-cue" aria-hidden="true">›</span></button><button type="button" id="installPillDismiss" aria-label="Dismiss">×</button></div>
+      </section>
+    </div>
     <footer>
       <button id="pilot" aria-haspopup="dialog" aria-label="Sign in or sign up"><span id="pilotName" dir="auto"></span></button>
       <button id="reloadPlay" hidden data-zh="更新遊戲">Update game</button>
       <span id="qaBadge" hidden title="Local QA mode active — excluded from GM Growth &amp; Telemetry">LOCAL QA</span>
-      <span id="matchHint" data-zh="維港百人混戰 PvP（全真人免登入即玩） · 亦可切換純和平遊覽">100-pilot Victoria Harbour PvP (instant real-player join) · Switch to Peaceful anytime</span>
+      <span id="matchHint" hidden></span>
+      <div class="footer-legal">
+        <a id="creatorMark" href="https://tomtang3.ai" target="_blank" rel="noopener" data-zh="非商業作品 · @tomtang3.ai">Fan Demo · @tomtang3.ai</a>
+        <span aria-hidden="true">·</span>
+        <a id="demoDisclaimer" href="/privacy#disclaimer" data-zh="免責聲明">Disclaimer</a>
+      </div>
     </footer>
   </main>
   <section id="loading" aria-busy="true"><svg><use href="#wings"/></svg>

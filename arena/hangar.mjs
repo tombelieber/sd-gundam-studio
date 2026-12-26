@@ -230,8 +230,8 @@ export function hangar(options,paths,actions,analytics){
     el('serial').textContent=chassis?.code||'ZGMF-X20A'
     el('unit').textContent=resolveUnitLocaleName(unit,lang())
     const skills=t(['SEED Overdrive','Barrier field','Repair pulse'],['SEED 覺醒','範圍護盾','修復脈衝'])
-    const hints=t(['2× boost · 1.25× ROF (5s)','Protect allies','Heal HP + 50% Shield'],['推進 2× · 射速 1.25×（5秒）','保護隊友','修復 HP + 50% 護盾'])
-    el('kit').innerHTML='<strong>'+[450,550,400][role]+' HP · '+[180,260,150][role]+' SHD</strong><span>'+skills[role]+'　·　'+hints[role]+'</span>'
+    const hints=t(['2× boost · 1.25× ROF (5s)','Protect allies','Heal HP + 50% Shield'],['推進 2× · 射速 1.25× (5s)','保護隊友','修復 HP + 50% 護盾'])
+    el('kit').innerHTML='<strong>'+[450,550,400][role]+' HP · '+[180,260,150][role]+' SHD</strong><span>'+skills[role]+' · '+hints[role]+'</span>'
     const pilot=account.current()
     const signedIn=Boolean(pilot&&!pilot.guest)
     el('pilotName').textContent=pilot
@@ -252,16 +252,14 @@ export function hangar(options,paths,actions,analytics){
     const isPeaceSelected=(isFlight(invite)&&!isPvp(invite))||(!invite&&choice==='flight')
     const modeTone=isPvpSelected?'pvp':isPeaceSelected?'flight':'match'
     el('quick').dataset.modeTone=modeTone
+    el('rules').dataset.modeTone=modeTone
     el('launchLabel').textContent=isFollow(invite)
-      ?t('Join friend’s world','加入朋友世界')
+      ?t('Join world','加入世界')
       :invite
         ?t('Join room','加入房間')
-        :isPvpSelected
-          ?t('Free Flight PvP','自由混戰 PvP')
-          :isPeaceSelected
-            ?t('Peaceful Flight','遊覽飛行')
-            :t('Quick match','快速對戰')
-    document.querySelector('#quick .format').textContent=isPvpSelected
+        :t('Play','出擊')
+    const fmtEl=document.querySelector('#quick .format')
+    if(fmtEl)fmtEl.textContent=isPvpSelected
       ?'PVP · 100'
       :isPeaceSelected
         ?(invite&&!isFollow(invite)?'CO-OP':t('NO PVP','純和平'))
@@ -276,6 +274,18 @@ export function hangar(options,paths,actions,analytics){
     }
     el('rules').disabled=!!invite
     el('modeName').textContent=modeShortName(choice,t)
+    const diffEl=el('modeDiff')
+    if(diffEl){
+      diffEl.textContent=choice==='pvp'
+        ?t('100 Pilots · Combat ON · No Login','100 人 · 自由互攻 · 免登入')
+        :choice==='flight'
+          ?t('100 Pilots · Peaceful · No Login','100 人 · 純和平無 PvP · 免登入')
+          :choice==='clash'
+            ?t('5v5 · 3 min · Kowloon / Kai Tak','5v5 · 3 分鐘 · 九龍 / 啟德')
+            :choice===true
+              ?t('5v5 · 3 Aerial Zones · AI Fill','5v5 · 3 空中據點 · AI 補位')
+              :t('5v5 · Single Point A · AI Fill','5v5 · 中央 A 點攻防 · AI 補位')
+    }
     el('rules').ariaLabel=t('Change mode, ','更改模式，現時係')+el('modeName').textContent
     renderLobbyStrip(el('openLobby'),lobbyData,t)
     el('matchHint').textContent=!invite&&choice==='pvp'&&!signedIn
@@ -285,7 +295,7 @@ export function hangar(options,paths,actions,analytics){
         ?t('🕊 Peaceful Sightseeing Only (No PvP) · Real pilots instant join · Shared destruction',
           '🕊 純遊覽飛行模式（不可互攻）· 全真人免登入即時起飛 · 共享拆樓')
         :modeHint(choice,t)
-    el('invite').querySelector('span').textContent=invite?t('Leave invite','取消邀請'):t('Own / Friend room','開私人朋友房')
+    el('invite').querySelector('span').textContent=invite?t('Leave invite','取消邀請'):t('Friend room','朋友房')
     const banner=el('inviteBanner')
     if(banner){
       const showInvite=!!invite||inviteLanding.hasUtm
@@ -432,7 +442,7 @@ export function hangar(options,paths,actions,analytics){
   }
   el('rules').onclick=ui.modes
   el('openLobby').onclick=()=>openLobby()
-  for(const btn of el('worldModeSwitch').querySelectorAll('button[data-world-mode]')){
+  for(const btn of (el('worldModeSwitch')?.querySelectorAll('button[data-world-mode]')||[])){
     btn.onclick=()=>{
       selectMode(options,btn.dataset.worldMode)
       actions.edit('mode')
